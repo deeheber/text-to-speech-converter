@@ -68,6 +68,25 @@ Resources:
                   - lambda:UpdateFunctionCode
                   - lambda:UpdateFunctionConfiguration
                 Resource: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${StackName}-*
+              # CloudFormation reads these resources to fill in the functions' environment variables.
+              - Sid: ReadReferencedResources
+                Effect: Allow
+                Action:
+                  - cloudfront:GetDistribution
+                  - cloudfront:GetDistributionConfig
+                  - cloudfront:ListTagsForResource
+                  - dynamodb:Describe*
+                  - dynamodb:GetResourcePolicy
+                  - dynamodb:ListTagsOfResource
+                  - s3:Get*
+                  - s3:ListBucket
+                  - s3:ListTagsForResource
+                Resource:
+                  - !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/*
+                  - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${StackName}-Table
+                  - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${StackName}-Table/index/*
+                  - !Sub arn:${AWS::Partition}:s3:::${StackName}-filestore
+                  - !Sub arn:${AWS::Partition}:s3:::${StackName}-frontend
               - Sid: UseFunctionRoles
                 Effect: Allow
                 Action:
