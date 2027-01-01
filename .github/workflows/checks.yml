@@ -1,0 +1,51 @@
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: '**/package-lock.json'
+
+      - name: Install and test each package
+        run: |
+          for p in src/CreateNewFile src/ListFiles src/GetVoices src/DeleteFile src/WebsiteBuildTrigger src/Auth test/template src/frontend; do
+            echo "::group::$p"
+            npm ci --prefix "$p"
+            npm test --prefix "$p"
+            echo "::endgroup::"
+          done
+
+      - name: Lint frontend
+        run: npm run lint --prefix src/frontend
+
+      - name: Lint backend
+        run: npm run lint:backend --prefix src/frontend
+
+      - name: Check formatting
+        run: npm run format:check --prefix src/frontend
+
+      # config.js is gitignored, so the build needs a stand-in.
+      - name: Build frontend
+        run: |
+          echo "export default { backendAPI: 'https://example.com' };" > src/frontend/src/config.js
+          npm run build --prefix src/frontend
+
+      - name: Validate SAM template
+        run: sam validate --lint --region us-west-2
