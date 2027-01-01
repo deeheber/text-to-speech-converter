@@ -1,8 +1,10 @@
+import type { LoginResponse } from '../../types';
+
 const STORAGE_KEY = 'tts.session';
 
 /* localStorage can throw (storage blocked) or reject writes (storage full), so
    the in-memory copy is authoritative until the page reloads. */
-let memorySession = null;
+let memorySession: LoginResponse | null = null;
 
 function readRaw() {
   if (memorySession) {
@@ -16,7 +18,7 @@ function readRaw() {
   }
 }
 
-export function getSession() {
+export function getSession(): LoginResponse | null {
   const raw = readRaw();
 
   if (raw === null) {
@@ -43,7 +45,7 @@ export function getSession() {
   return null;
 }
 
-export function saveSession({ token, expiresAt }) {
+export function saveSession({ token, expiresAt }: LoginResponse) {
   memorySession = { token, expiresAt };
 
   try {

@@ -6,14 +6,14 @@ const post = vi.hoisted(() => vi.fn());
 
 vi.mock('aws-amplify/api', () => ({ post }));
 
-import PasswordForm from '../src/components/PasswordForm.jsx';
-import { getSession } from '../src/session.js';
+import PasswordForm from '../src/components/PasswordForm';
+import { getSession } from '../src/session';
 
-const respondWith = (body) =>
+const respondWith = (body: unknown) =>
   post.mockReturnValue({
     response: Promise.resolve({ body: { json: async () => body } }),
   });
-const failWith = (statusCode) => {
+const failWith = (statusCode: number | undefined) => {
   const err = statusCode
     ? Object.assign(new Error('x'), { response: { statusCode } })
     : new Error('Network error');
@@ -87,7 +87,7 @@ describe('PasswordForm', () => {
     await submit();
     await screen.findByRole('alert');
 
-    expect(screen.getByLabelText('Password').value).toBe('');
+    expect(screen.getByLabelText<HTMLInputElement>('Password').value).toBe('');
 
     respondWith({
       token: 'abc',
@@ -95,12 +95,14 @@ describe('PasswordForm', () => {
     });
     await submit('another');
     await waitFor(() =>
-      expect(screen.getByLabelText('Password').value).toBe(''),
+      expect(screen.getByLabelText<HTMLInputElement>('Password').value).toBe(
+        '',
+      ),
     );
   });
 
   it('disables Unlock while the request is in flight', async () => {
-    let resolve;
+    let resolve!: (value: unknown) => void;
 
     post.mockReturnValue({
       response: new Promise((r) => {
@@ -110,7 +112,10 @@ describe('PasswordForm', () => {
     render(<PasswordForm onUnlocked={vi.fn()} />);
     await submit();
 
-    expect(screen.getByRole('button', { name: 'Unlock' }).disabled).toBe(true);
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Unlock' })
+        .disabled,
+    ).toBe(true);
 
     resolve({
       body: {
@@ -121,9 +126,10 @@ describe('PasswordForm', () => {
       },
     });
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Unlock' }).disabled).toBe(
-        false,
-      ),
+      expect(
+        screen.getByRole<HTMLButtonElement>('button', { name: 'Unlock' })
+          .disabled,
+      ).toBe(false),
     );
   });
 

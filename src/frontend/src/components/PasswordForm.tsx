@@ -1,11 +1,11 @@
-import { useState } from 'react';
-import { login } from '../api';
+import { useState, type SyntheticEvent } from 'react';
+import { login, requestError } from '../api';
 import { saveSession } from '../session';
 
 import '../styles/PasswordForm.css';
 
-function messageFor(err) {
-  const status = err?.response?.statusCode;
+function messageFor(err: unknown) {
+  const status = requestError(err).response?.statusCode;
 
   if (status === 401) {
     return 'Incorrect password.';
@@ -18,12 +18,14 @@ function messageFor(err) {
   return "Couldn't reach the server. Try again.";
 }
 
-function PasswordForm({ onUnlocked, notice }) {
+type Props = { onUnlocked: () => void; notice?: string };
+
+function PasswordForm({ onUnlocked, notice }: Props) {
   const [password, setPassword] = useState('');
   const [message, setMessage] = useState(notice || '');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = async (event) => {
+  const handleSubmit = async (event: SyntheticEvent) => {
     event.preventDefault();
 
     const given = password;

@@ -6,17 +6,18 @@ const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), del: vi.fn() }));
 
 vi.mock('aws-amplify/api', () => api);
 
-import PasswordGate from '../src/components/PasswordGate.jsx';
-import { clearSession, saveSession } from '../src/session.js';
+import PasswordGate from '../src/components/PasswordGate';
+import { clearSession, saveSession } from '../src/session';
+import type { PublicRecording } from '../../types';
 
 const future = () => Math.floor(Date.now() / 1000) + 600;
-const ok = (body) => ({
+const ok = (body: unknown) => ({
   response: Promise.resolve({ body: { json: async () => body } }),
 });
-const httpError = (statusCode) =>
+const httpError = (statusCode: number) =>
   Object.assign(new Error('x'), { response: { statusCode } });
 
-const row = {
+const row: PublicRecording = {
   id: 'abc',
   text: 'hello row',
   status: 'COMPLETE',
@@ -24,7 +25,7 @@ const row = {
   createdAt: 1,
 };
 
-let routes;
+let routes: Record<string, () => unknown>;
 
 const unlock = async (password = 'hunter2') => {
   const user = userEvent.setup();
@@ -72,7 +73,7 @@ describe('PasswordGate', () => {
     await unlock();
 
     expect(await screen.findByText('hello row')).toBeTruthy();
-    expect(JSON.parse(localStorage.getItem('tts.session')).token).toBe('abc');
+    expect(JSON.parse(localStorage.getItem('tts.session')!).token).toBe('abc');
   });
 
   it('shows the 401 and 429 messages', async () => {
@@ -105,7 +106,7 @@ describe('PasswordGate', () => {
     await unlock();
     await screen.findByRole('alert');
 
-    expect(screen.getByLabelText('Password').value).toBe('');
+    expect(screen.getByLabelText<HTMLInputElement>('Password').value).toBe('');
   });
 
   it('Lock removes the table rows and clears the session', async () => {

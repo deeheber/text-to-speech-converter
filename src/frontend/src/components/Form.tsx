@@ -1,10 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { get, post } from 'aws-amplify/api';
-import { isAuthError } from '../api';
+import { isAuthError, requestError } from '../api';
 import { getSession } from '../session';
+import type { PublicRecording, SubmissionRequest } from '../../../types';
+import type { OnLocked } from '../types';
 import '../styles/Form.css';
 
-function statusMessage(row) {
+type Submission = Pick<PublicRecording, 'id' | 'status' | 'message'>;
+type Voice = { Id: string; Name: string };
+type Props = {
+  onAccepted: (row: PublicRecording) => void;
+  onChecked: (row: PublicRecording) => void;
+  onLocked: OnLocked;
+  recordings?: PublicRecording[];
+};
+
+function statusMessage(row: Submission) {
   if (row.status === 'UNKNOWN' || row.status === 'STARTING') {
     return (
       row.message ||
@@ -19,20 +30,20 @@ function statusMessage(row) {
   return `Recording ${row.status.toLowerCase()}. You can close this page and check later.`;
 }
 
-function Form({ onAccepted, onChecked, onLocked, recordings = [] }) {
+function Form({ onAccepted, onChecked, onLocked, recordings = [] }: Props) {
   const [formData, setFormData] = useState({ voice: '', text: '' });
-  const [voiceList, setVoiceList] = useState([]);
+  const [voiceList, setVoiceList] = useState<Voice[]>([]);
   const [voicesLoading, setVoicesLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  const [submission, setSubmission] = useState(null);
-  const request = useRef(null);
+  const [submission, setSubmission] = useState<Submission | null>(null);
+  const request = useRef<SubmissionRequest | null>(null);
   const inFlight = useRef(false);
   const mounted = useRef(true);
   const uncertain =
     submission?.status === 'UNKNOWN' || submission?.status === 'STARTING';
 
-  const receive = useCallback((row) => {
+  const receive = useCallback((row: Submission) => {
     setSubmission(row);
     setMessage(statusMessage(row));
 
@@ -50,8 +61,9 @@ function Form({ onAccepted, onChecked, onLocked, recordings = [] }) {
   useEffect(() => {
     if (
       busy ||
+      !submission ||
       !['STARTING', 'UNKNOWN', 'QUEUED', 'PROCESSING'].includes(
-        submission?.status,
+        submission.status,
       )
     ) {
       return;
@@ -73,7 +85,9 @@ function Form({ onAccepted, onChecked, onLocked, recordings = [] }) {
       try {
         const response = await get({ apiName: 'backend', path: '/voices' })
           .response;
-        const { Voices } = await response.body.json();
+        const { Voices } = (await response.body.json()) as {
+          Voices: Voice[];
+        };
 
         if (subscribed) {
           setVoiceList(Voices);
@@ -86,7 +100,7 @@ function Form({ onAccepted, onChecked, onLocked, recordings = [] }) {
         if (isAuthError(err) || getSession() === null) {
           onLocked('Your session expired. Enter the password again.');
         } else {
-          console.error(err.name);
+          console.error(requestError(err).name);
           setMessage(
             'Voices could not be loaded. Matthew is available by default.',
           );
@@ -130,6 +144,8 @@ function Form({ onAccepted, onChecked, onLocked, recordings = [] }) {
       request.current = { requestId: crypto.randomUUID(), ...formData };
     }
 
+    const body = request.current;
+
     inFlight.current = true;
     setBusy(true);
     setMessage('Submitting...');
@@ -138,9 +154,9 @@ function Form({ onAccepted, onChecked, onLocked, recordings = [] }) {
       const response = await post({
         apiName: 'backend',
         path: '/file',
-        options: { body: request.current },
+        options: { body },
       }).response;
-      const row = await response.body.json();
+      const row = (await response.body.json()) as PublicRecording;
 
       if (mounted.current) {
         receive(row);
@@ -157,10 +173,11 @@ function Form({ onAccepted, onChecked, onLocked, recordings = [] }) {
         return;
       }
 
+      const { name, response } = requestError(err);
       let row;
 
       try {
-        row = JSON.parse(err.response?.body ?? 'null');
+        row = JSON.parse(response?.body ?? 'null');
       } catch {
         /* Transport errors have no JSON response. */
       }
@@ -168,10 +185,7 @@ function Form({ onAccepted, onChecked, onLocked, recordings = [] }) {
       if (row?.id && row.status === 'FAILED') {
         receive(row);
         onAccepted(row);
-      } else if (
-        err.response?.statusCode === 400 ||
-        err.response?.statusCode === 409
-      ) {
+      } else if (response?.statusCode === 400 || response?.statusCode === 409) {
         request.current = null;
         setSubmission(null);
         setMessage(
@@ -180,13 +194,13 @@ function Form({ onAccepted, onChecked, onLocked, recordings = [] }) {
             : 'Submission rejected. Check the text and try again.',
         );
       } else {
-        setSubmission({ id: request.current.requestId, status: 'UNKNOWN' });
+        setSubmission({ id: body.requestId, status: 'UNKNOWN' });
         setMessage(
           'Submission could not be confirmed. Check status or retry the same submission before starting another attempt.',
         );
       }
 
-      console.error(err.name);
+      console.error(name);
     } finally {
       inFlight.current = false;
 
@@ -209,7 +223,7 @@ function Form({ onAccepted, onChecked, onLocked, recordings = [] }) {
         apiName: 'backend',
         path: `/file/${submission.id}`,
       }).response;
-      const row = await response.body.json();
+      const row = (await response.body.json()) as PublicRecording;
 
       if (mounted.current) {
         receive(row);

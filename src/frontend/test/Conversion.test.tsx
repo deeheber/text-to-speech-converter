@@ -6,34 +6,35 @@ import {
   screen,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi, type Mock } from 'vitest';
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), del: vi.fn() }));
 
 vi.mock('aws-amplify/api', () => api);
-import Form from '../src/components/Form.jsx';
-import App from '../src/components/App.jsx';
-import { clearSession, saveSession } from '../src/session.js';
+import Form from '../src/components/Form';
+import App from '../src/components/App';
+import { clearSession, saveSession } from '../src/session';
+import type { PublicRecording, RecordingStatus } from '../../types';
 
 const id = '12345678-1234-4123-8123-123456789abc';
-const row = {
+const row: PublicRecording = {
   id,
   text: 'new recording',
   status: 'QUEUED',
   voice: 'Matthew',
   createdAt: 1000,
 };
-const ok = (body) => ({
+const ok = (body: unknown) => ({
   response: Promise.resolve({ body: { json: async () => body } }),
 });
-const failed = (status, body) => ({
+const failed = (status: number, body: unknown) => ({
   response: Promise.reject(
     Object.assign(new Error('Request failed'), {
       response: { statusCode: status, body: JSON.stringify(body) },
     }),
   ),
 });
-let file;
+let file: Mock;
 
 beforeEach(() => {
   localStorage.clear();
@@ -64,20 +65,20 @@ afterEach(() => {
 });
 
 it('keeps one UUID and exact text through an uncertain response and blocks double submission', async () => {
-  let resolve;
+  let resolve!: (value: unknown) => void;
 
   api.post.mockImplementationOnce(() => ({
     response: new Promise((done) => {
       resolve = done;
     }),
   }));
-  render(<Form onAccepted={vi.fn()} onLocked={vi.fn()} />);
+  render(<Form onAccepted={vi.fn()} onChecked={vi.fn()} onLocked={vi.fn()} />);
 
   const user = userEvent.setup();
 
   await user.type(screen.getByLabelText('Text to convert'), 'Keep this text');
-  fireEvent.submit(document.querySelector('form'));
-  fireEvent.submit(document.querySelector('form'));
+  fireEvent.submit(document.querySelector('form')!);
+  fireEvent.submit(document.querySelector('form')!);
 
   expect(api.post).toHaveBeenCalledTimes(1);
 
@@ -91,8 +92,12 @@ it('keeps one UUID and exact text through an uncertain response and blocks doubl
     }),
   );
 
-  expect(screen.getByLabelText('Text to convert').value).toBe('Keep this text');
-  expect(screen.getByLabelText('Text to convert').disabled).toBe(true);
+  expect(
+    screen.getByLabelText<HTMLTextAreaElement>('Text to convert').value,
+  ).toBe('Keep this text');
+  expect(
+    screen.getByLabelText<HTMLTextAreaElement>('Text to convert').disabled,
+  ).toBe(true);
 
   await user.click(
     screen.getByRole('button', { name: 'Retry same submission' }),
@@ -105,16 +110,16 @@ it('requires confirmation before a new attempt and generates a fresh UUID', asyn
   api.post.mockImplementation(({ options }) =>
     ok({ id: options.body.requestId, status: 'UNKNOWN' }),
   );
-  render(<Form onAccepted={vi.fn()} onLocked={vi.fn()} />);
+  render(<Form onAccepted={vi.fn()} onChecked={vi.fn()} onLocked={vi.fn()} />);
 
   const user = userEvent.setup();
 
   await user.type(screen.getByLabelText('Text to convert'), 'hello');
-  await user.click(screen.getByRole('button', { name: 'Submit', exact: true }));
+  await user.click(screen.getByRole('button', { name: 'Submit' }));
 
   const first = api.post.mock.calls[0][0].options.body;
 
-  window.confirm.mockReturnValueOnce(false);
+  vi.mocked(window.confirm).mockReturnValueOnce(false);
   await user.click(screen.getByRole('button', { name: 'Submit new attempt' }));
 
   expect(api.post).toHaveBeenCalledTimes(1);
@@ -142,7 +147,7 @@ it('recovers a network failure and preserves later drafts during status checks',
   const user = userEvent.setup();
 
   await user.type(screen.getByLabelText('Text to convert'), 'hello');
-  await user.click(screen.getByRole('button', { name: 'Submit', exact: true }));
+  await user.click(screen.getByRole('button', { name: 'Submit' }));
 
   const requestId = api.post.mock.calls[0][0].options.body.requestId;
 
@@ -153,7 +158,9 @@ it('recovers a network failure and preserves later drafts during status checks',
   );
   expect(api.post).toHaveBeenCalledTimes(1);
   expect(checked).toHaveBeenCalledWith(row);
-  expect(screen.getByLabelText('Text to convert').value).toBe('');
+  expect(
+    screen.getByLabelText<HTMLTextAreaElement>('Text to convert').value,
+  ).toBe('');
 
   await user.type(screen.getByLabelText('Text to convert'), 'My next draft');
 
@@ -161,16 +168,16 @@ it('recovers a network failure and preserves later drafts during status checks',
     api.get.mockImplementationOnce(() => ok({ ...row, status }));
     await user.click(screen.getByRole('button', { name: 'Check status' }));
 
-    expect(screen.getByLabelText('Text to convert').value).toBe(
-      'My next draft',
-    );
+    expect(
+      screen.getByLabelText<HTMLTextAreaElement>('Text to convert').value,
+    ).toBe('My next draft');
     expect(screen.getByRole('status').textContent).toContain(
       `Recording ${status.toLowerCase()}.`,
     );
   }
 });
 
-it.each([
+it.each<[RecordingStatus, RecordingStatus, string, string]>([
   ['STARTING', 'QUEUED', '', 'Recording queued.'],
   ['UNKNOWN', 'COMPLETE', '', 'Recording complete.'],
   ['UNKNOWN', 'FAILED', 'Original text', 'Conversion failed.'],
@@ -189,13 +196,13 @@ it.each([
     const user = userEvent.setup();
 
     await user.type(screen.getByLabelText('Text to convert'), 'Original text');
-    await user.click(
-      screen.getByRole('button', { name: 'Submit', exact: true }),
-    );
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
 
     const original = api.post.mock.calls[0][0].options.body;
 
-    expect(screen.getByLabelText('Text to convert').disabled).toBe(true);
+    expect(
+      screen.getByLabelText<HTMLTextAreaElement>('Text to convert').disabled,
+    ).toBe(true);
 
     view.rerender(
       <Form
@@ -204,7 +211,7 @@ it.each([
       />,
     );
 
-    const text = screen.getByLabelText('Text to convert');
+    const text = screen.getByLabelText<HTMLTextAreaElement>('Text to convert');
 
     expect(text.disabled).toBe(false);
     expect(text.value).toBe(remainingText);
@@ -212,9 +219,7 @@ it.each([
 
     await user.clear(text);
     await user.type(text, 'My next draft');
-    await user.click(
-      screen.getByRole('button', { name: 'Submit', exact: true }),
-    );
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
 
     const next = api.post.mock.calls[1][0].options.body;
 
@@ -227,27 +232,54 @@ it('keeps rejected text editable, and enforces the same UTF-16 length at submiss
   api.post.mockImplementation(() =>
     failed(400, { ...row, status: 'FAILED', message: 'Voice rejected' }),
   );
-  render(<Form onAccepted={vi.fn()} onLocked={vi.fn()} />);
+  render(<Form onAccepted={vi.fn()} onChecked={vi.fn()} onLocked={vi.fn()} />);
 
   const user = userEvent.setup();
 
   await user.type(screen.getByLabelText('Text to convert'), 'hello');
-  await user.click(screen.getByRole('button', { name: 'Submit', exact: true }));
+  await user.click(screen.getByRole('button', { name: 'Submit' }));
 
   expect(screen.getByRole('status').textContent).toBe('Voice rejected');
 
-  const text = screen.getByLabelText('Text to convert');
+  const text = screen.getByLabelText<HTMLTextAreaElement>('Text to convert');
 
   expect(text.value).toBe('hello');
   expect(text.disabled).toBe(false);
   expect(text.maxLength).toBe(100000);
 
   fireEvent.change(text, { target: { value: '😀'.repeat(50000) + 'x' } });
-  fireEvent.submit(document.querySelector('form'));
+  fireEvent.submit(document.querySelector('form')!);
 
   expect(api.post).toHaveBeenCalledTimes(1);
   expect(screen.getByRole('status').textContent).toContain('100,000');
 });
+
+it.each([400, 409])(
+  'shows a %s rejection, logs only the error name, and uses a fresh UUID next time',
+  async (status) => {
+    api.post.mockImplementationOnce(() => failed(status, 'Rejected by server'));
+    render(
+      <Form onAccepted={vi.fn()} onChecked={vi.fn()} onLocked={vi.fn()} />,
+    );
+
+    const user = userEvent.setup();
+
+    await user.type(screen.getByLabelText('Text to convert'), 'hello');
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
+
+    expect(screen.getByRole('status').textContent).toBe('Rejected by server');
+    expect(vi.mocked(console.error).mock.calls).toEqual([['Error']]);
+
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
+
+    const [first, second] = api.post.mock.calls.map(
+      ([input]) => input.options.body,
+    );
+
+    expect(second.text).toBe('hello');
+    expect(second.requestId).not.toBe(first.requestId);
+  },
+);
 
 it('navigates with server cursors, preserves rows on failure, and supports Previous', async () => {
   file.mockImplementation(({ queryParams }) =>
@@ -280,7 +312,9 @@ it('navigates with server cursors, preserves rows on failure, and supports Previ
   expect(file).toHaveBeenCalledWith({
     queryParams: { limit: '10', cursor: 'page2' },
   });
-  expect(screen.getByRole('button', { name: 'Next' }).disabled).toBe(true);
+  expect(
+    screen.getByRole<HTMLButtonElement>('button', { name: 'Next' }).disabled,
+  ).toBe(true);
 
   await user.click(screen.getByRole('button', { name: 'Previous' }));
   await screen.findByText('first');
@@ -307,7 +341,7 @@ it('returns to page one after deletion and confirms UNKNOWN cleanup explicitly',
   await screen.findByText('first');
   await user.click(screen.getByRole('button', { name: 'Next' }));
   await screen.findByText('second');
-  window.confirm.mockReturnValueOnce(false);
+  vi.mocked(window.confirm).mockReturnValueOnce(false);
   await user.click(screen.getByRole('button', { name: 'Delete recording' }));
 
   expect(api.del).not.toHaveBeenCalled();
@@ -417,8 +451,8 @@ it('keeps navigation available during background polling but shows loading for a
   render(<App onLocked={vi.fn()} />);
   await act(async () => {});
 
-  let finishPoll;
-  let finishPage;
+  let finishPoll!: (value: unknown) => void;
+  let finishPage!: (value: unknown) => void;
 
   file.mockImplementationOnce(() => ({
     response: new Promise((resolve) => {
@@ -429,9 +463,11 @@ it('keeps navigation available during background polling but shows loading for a
 
   expect(file).toHaveBeenCalledTimes(2);
   expect(screen.queryByText('Loading...')).toBeNull();
-  expect(screen.getByRole('button', { name: 'Next' }).disabled).toBe(false);
   expect(
-    screen.getByRole('button', { name: 'Refresh', exact: true }).disabled,
+    screen.getByRole<HTMLButtonElement>('button', { name: 'Next' }).disabled,
+  ).toBe(false);
+  expect(
+    screen.getByRole<HTMLButtonElement>('button', { name: 'Refresh' }).disabled,
   ).toBe(false);
 
   file.mockImplementationOnce(() => ({
@@ -444,7 +480,9 @@ it('keeps navigation available during background polling but shows loading for a
   );
 
   expect(screen.getByText('Loading...')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Next' }).disabled).toBe(true);
+  expect(
+    screen.getByRole<HTMLButtonElement>('button', { name: 'Next' }).disabled,
+  ).toBe(true);
 
   await act(async () =>
     finishPage({
@@ -480,7 +518,7 @@ it.each(['QUEUED', 'COMPLETE'])(
     fireEvent.change(screen.getByLabelText('Text to convert'), {
       target: { value: 'hello' },
     });
-    await act(async () => fireEvent.submit(document.querySelector('form')));
+    await act(async () => fireEvent.submit(document.querySelector('form')!));
 
     const submittedId = api.post.mock.calls[0][0].options.body.requestId;
 
@@ -525,7 +563,7 @@ it('caps waiting for an unlisted recording at two minutes and still allows manua
   fireEvent.change(screen.getByLabelText('Text to convert'), {
     target: { value: 'hello' },
   });
-  await act(async () => fireEvent.submit(document.querySelector('form')));
+  await act(async () => fireEvent.submit(document.querySelector('form')!));
   api.get.mockImplementationOnce(() => ok({ ...row, status: 'COMPLETE' }));
   await act(async () =>
     fireEvent.click(screen.getByRole('button', { name: 'Check status' })),
@@ -543,7 +581,9 @@ it('caps waiting for an unlisted recording at two minutes and still allows manua
   await act(async () => vi.advanceTimersByTimeAsync(120000));
 
   expect(file).toHaveBeenCalledTimes(calls);
-  expect(screen.getByRole('button', { name: 'Next' }).disabled).toBe(false);
+  expect(
+    screen.getByRole<HTMLButtonElement>('button', { name: 'Next' }).disabled,
+  ).toBe(false);
 
   file.mockImplementation(() =>
     ok({
@@ -553,9 +593,7 @@ it('caps waiting for an unlisted recording at two minutes and still allows manua
     }),
   );
   await act(async () =>
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Refresh', exact: true }),
-    ),
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' })),
   );
 
   expect(screen.getByText('Previously unlisted recording')).toBeTruthy();
@@ -583,7 +621,7 @@ it('polls until completion and updates the confirmation without clearing the nex
   fireEvent.change(screen.getByLabelText('Text to convert'), {
     target: { value: 'hello' },
   });
-  await act(async () => fireEvent.submit(document.querySelector('form')));
+  await act(async () => fireEvent.submit(document.querySelector('form')!));
 
   expect(file).toHaveBeenCalledTimes(2);
   expect(screen.getByRole('status').textContent).toContain('Recording queued.');
@@ -597,7 +635,8 @@ it('polls until completion and updates the confirmation without clearing the nex
 
   expect(screen.getByText('new recording')).toBeTruthy();
   expect(
-    screen.getByRole('button', { name: 'Delete recording' }).disabled,
+    screen.getByRole<HTMLButtonElement>('button', { name: 'Delete recording' })
+      .disabled,
   ).toBe(true);
 
   file.mockImplementation(() =>
@@ -615,14 +654,15 @@ it('polls until completion and updates the confirmation without clearing the nex
   await act(async () => vi.advanceTimersByTimeAsync(10000));
 
   expect(
-    screen.getByRole('button', { name: 'Delete recording' }).disabled,
+    screen.getByRole<HTMLButtonElement>('button', { name: 'Delete recording' })
+      .disabled,
   ).toBe(false);
   expect(screen.getByRole('status').textContent).toContain(
     'Recording complete.',
   );
-  expect(screen.getByLabelText('Text to convert').value).toBe(
-    'My next recording',
-  );
+  expect(
+    screen.getByLabelText<HTMLTextAreaElement>('Text to convert').value,
+  ).toBe('My next recording');
 
   await act(async () => vi.advanceTimersByTimeAsync(20000));
 
@@ -635,7 +675,7 @@ it('only follows the submitted recording and retains its failure when leaving th
   const user = userEvent.setup();
 
   await user.type(screen.getByLabelText('Text to convert'), 'hello');
-  await user.click(screen.getByRole('button', { name: 'Submit', exact: true }));
+  await user.click(screen.getByRole('button', { name: 'Submit' }));
   await user.type(
     screen.getByLabelText('Text to convert'),
     'My next recording',
@@ -668,9 +708,9 @@ it('only follows the submitted recording and retains its failure when leaving th
   expect(screen.getByRole('status').textContent).toBe(
     'Polly could not synthesize this recording.',
   );
-  expect(screen.getByLabelText('Text to convert').value).toBe(
-    'My next recording',
-  );
+  expect(
+    screen.getByLabelText<HTMLTextAreaElement>('Text to convert').value,
+  ).toBe('My next recording');
 
   view.rerender(<Form {...props} recordings={[]} />);
 
@@ -685,9 +725,9 @@ it('does not show the previous recording as complete while a new submission is i
   const user = userEvent.setup();
 
   await user.type(screen.getByLabelText('Text to convert'), 'First recording');
-  await user.click(screen.getByRole('button', { name: 'Submit', exact: true }));
+  await user.click(screen.getByRole('button', { name: 'Submit' }));
 
-  let finish;
+  let finish!: (value: unknown) => void;
 
   api.post.mockImplementationOnce(() => ({
     response: new Promise((resolve) => {
@@ -695,7 +735,7 @@ it('does not show the previous recording as complete while a new submission is i
     }),
   }));
   await user.type(screen.getByLabelText('Text to convert'), 'Second recording');
-  await user.click(screen.getByRole('button', { name: 'Submit', exact: true }));
+  await user.click(screen.getByRole('button', { name: 'Submit' }));
   view.rerender(
     <Form {...props} recordings={[{ ...row, status: 'COMPLETE' }]} />,
   );
@@ -734,7 +774,7 @@ it('keeps the current page when the form checks a submission status', async () =
 
   await screen.findByText('older recording');
   await user.type(screen.getByLabelText('Text to convert'), 'hello');
-  await user.click(screen.getByRole('button', { name: 'Submit', exact: true }));
+  await user.click(screen.getByRole('button', { name: 'Submit' }));
   await user.click(screen.getByRole('button', { name: 'Next' }));
 
   expect(screen.getByText('Page 2')).toBeTruthy();
@@ -742,7 +782,7 @@ it('keeps the current page when the form checks a submission status', async () =
   await user.click(screen.getByRole('button', { name: 'Check status' }));
 
   expect(screen.getByText('Page 2')).toBeTruthy();
-  expect(file.mock.lastCall[0].queryParams.cursor).toBe('page2');
+  expect(file.mock.lastCall![0].queryParams.cursor).toBe('page2');
   expect(screen.getByRole('status').textContent).toContain('queued');
 });
 
@@ -761,7 +801,7 @@ it('pauses waiting for an unlisted submission on later pages and resumes on page
   fireEvent.change(screen.getByLabelText('Text to convert'), {
     target: { value: 'hello' },
   });
-  await act(async () => fireEvent.submit(document.querySelector('form')));
+  await act(async () => fireEvent.submit(document.querySelector('form')!));
   await act(async () =>
     fireEvent.click(screen.getByRole('button', { name: 'Next' })),
   );
@@ -790,7 +830,7 @@ it('pauses waiting for an unlisted submission on later pages and resumes on page
 });
 
 it('ignores a response from a previous page load after a submission resets the page', async () => {
-  let resolve;
+  let resolve!: (value: unknown) => void;
 
   file
     .mockImplementationOnce(() => ({
@@ -804,7 +844,7 @@ it('ignores a response from a previous page load after a submission resets the p
   const user = userEvent.setup();
 
   await user.type(screen.getByLabelText('Text to convert'), 'hello');
-  await user.click(screen.getByRole('button', { name: 'Submit', exact: true }));
+  await user.click(screen.getByRole('button', { name: 'Submit' }));
   await screen.findByText('new recording');
   await act(async () =>
     resolve({
