@@ -46,6 +46,8 @@ To set it up in an account with the GitHub OIDC provider, create the role, then 
 aws cloudformation deploy --region us-west-2 --stack-name text-to-speech-github-deploy --template-file deploy-role.yaml --capabilities CAPABILITY_NAMED_IAM
 ```
 
+For your own copy, add `--parameter-overrides GitHubRepository=<owner>/<repo> StackName=<stack-name>` and set the same `STACK_NAME` in the workflow's `deploy` job. Repositories created after July 15, 2026 need `<owner>@<owner-id>/<repo>@<repo-id>` instead, to match [GitHub's newer OIDC subject format](https://docs.github.com/en/actions/reference/security/oidc).
+
 ### Existing recordings
 
 Only recordings created with this version appear in the library. Older metadata and audio remain in AWS but cannot be listed or deleted through the app. There is no migration or automatic cleanup; this is a single-user test app.

@@ -13,18 +13,20 @@ on:
 permissions:
   contents: read
 
-env:
-  DEPLOY_REF: ${{ inputs.ref || github.sha }}
-
 jobs:
   checks:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      commit: ${{ steps.commit.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ env.DEPLOY_REF }}
+          ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
+
+      - id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -90,4 +92,16 @@ jobs:
           role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
 
       - name: Deploy
-        run: ./deploy.sh "$DEPLOY_REF"
+        env:
+          COMMIT: ${{ needs.checks.outputs.commit }}
+        run: |
+          git fetch origin main
+          latest="$(git rev-parse FETCH_HEAD)"
+
+          # Checks can finish out of order, so an older merge could overwrite a newer one.
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$COMMIT" != "$latest" ]]; then
+            echo "Skipping $COMMIT because main is now at $latest"
+            exit 0
+          fi
+
+          ./deploy.sh "$COMMIT"
