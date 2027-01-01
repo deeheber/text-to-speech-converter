@@ -1,30 +1,35 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { get } from 'aws-amplify/api';
-import { isAuthError } from '../api';
+import { isAuthError, requestError } from '../api';
 import { getSession } from '../session';
+import type { PublicRecording, RecordingPage } from '../../../types';
+import type { OnLocked } from '../types';
 import Form from './Form';
 import Table from './Table';
 import '../styles/App.css';
 
-const active = (row) =>
+type Target = { cursor: string | null; history: (string | null)[] };
+type Page = Target & { rows: PublicRecording[]; nextCursor: string | null };
+
+const active = (row: PublicRecording) =>
   ['STARTING', 'QUEUED', 'PROCESSING'].includes(row.status);
 const unlistedWaitMs = 2 * 60 * 1000;
 
-function App({ onLocked }) {
-  const [page, setPage] = useState({
+function App({ onLocked }: { onLocked: OnLocked }) {
+  const [page, setPage] = useState<Page>({
     rows: [],
     cursor: null,
     nextCursor: null,
     history: [],
   });
-  const [target, setTarget] = useState({ cursor: null, history: [] });
+  const [target, setTarget] = useState<Target>({ cursor: null, history: [] });
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
-  const pendingIds = useRef(new Map());
+  const pendingIds = useRef(new Map<string, number>());
 
   useEffect(() => {
     let subscribed = true;
-    let timer;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     let inFlight = false;
     let delay = 10000;
     const schedule = () => {
@@ -66,7 +71,8 @@ function App({ onLocked }) {
           },
         });
         const response = await operation.response;
-        const { Items, nextCursor = null } = await response.body.json();
+        const { Items, nextCursor = null } =
+          (await response.body.json()) as RecordingPage;
 
         if (!subscribed) {
           return;
@@ -102,7 +108,7 @@ function App({ onLocked }) {
           return;
         }
 
-        console.error(err.name);
+        console.error(requestError(err).name);
         setError(
           'Recordings could not be loaded. Your current page is unchanged.',
         );
@@ -139,15 +145,15 @@ function App({ onLocked }) {
     };
   }, [target, onLocked]);
 
-  const accepted = useCallback((row) => {
+  const accepted = useCallback((row: PublicRecording) => {
     pendingIds.current.set(row.id, Date.now() + unlistedWaitMs);
     setTarget({ cursor: null, history: [] });
   }, []);
-  const deleted = useCallback((id) => {
+  const deleted = useCallback((id: string) => {
     pendingIds.current.delete(id);
     setTarget({ cursor: null, history: [] });
   }, []);
-  const checked = useCallback((row) => {
+  const checked = useCallback((row: PublicRecording) => {
     pendingIds.current.set(row.id, Date.now() + unlistedWaitMs);
 
     setPage((current) => ({
@@ -196,7 +202,7 @@ function App({ onLocked }) {
           disabled={isLoading || page.history.length === 0}
           onClick={() => {
             setTarget({
-              cursor: page.history.at(-1),
+              cursor: page.history.at(-1) ?? null,
               history: page.history.slice(0, -1),
             });
           }}

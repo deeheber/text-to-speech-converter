@@ -7,7 +7,7 @@ function PasswordGate() {
   const [unlocked, setUnlocked] = useState(() => getSession() !== null);
   const [notice, setNotice] = useState('');
 
-  const lock = useCallback((message) => {
+  const lock = useCallback((message?: string) => {
     clearSession();
     setNotice(message || '');
     setUnlocked(false);

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearSession, getSession, saveSession } from '../src/session.js';
+import { clearSession, getSession, saveSession } from '../src/session';
 
 const future = () => Math.floor(Date.now() / 1000) + 3600;
 
@@ -74,6 +74,7 @@ describe('session', () => {
   });
 
   it('never writes a password to localStorage', () => {
+    // @ts-expect-error
     saveSession({ token: 'abc', expiresAt: future(), password: 'hunter2' });
 
     expect(localStorage.length).toBe(1);

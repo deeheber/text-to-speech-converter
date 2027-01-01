@@ -26,11 +26,10 @@
       "plugins": ["react"],
       "env": { "browser": true, "node": false },
       "rules": {
-        "no-unused-vars": ["error", { "varsIgnorePattern": "^[A-Z]" }],
         "react/rules-of-hooks": "error",
-        "react/exhaustive-deps": "warn",
+        "react/exhaustive-deps": "error",
         "react/set-state-in-effect": "off",
-        "react/only-export-components": ["warn", { "allowConstantExport": true }]
+        "react/only-export-components": ["error", { "allowConstantExport": true }]
       }
     }
   ]

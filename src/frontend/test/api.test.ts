@@ -4,9 +4,9 @@ const post = vi.hoisted(() => vi.fn());
 
 vi.mock('aws-amplify/api', () => ({ post }));
 
-import { isAuthError, login } from '../src/api.js';
+import { isAuthError, login } from '../src/api';
 
-const httpError = (statusCode) =>
+const httpError = (statusCode: number) =>
   Object.assign(new Error('x'), { response: { statusCode } });
 
 describe('api', () => {

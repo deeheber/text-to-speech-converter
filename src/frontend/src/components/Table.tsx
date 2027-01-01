@@ -1,13 +1,23 @@
 import { useState } from 'react';
 import { del, get } from 'aws-amplify/api';
-import { isAuthError } from '../api';
+import { isAuthError, requestError } from '../api';
 import { getSession } from '../session';
+import type { PublicRecording } from '../../../types';
+import type { OnLocked } from '../types';
 import '../styles/Table.css';
 
-function Table({ isLoading, rows, onDeleted, onChecked, onLocked }) {
-  const [busy, setBusy] = useState(null);
+type Props = {
+  isLoading: boolean;
+  rows: PublicRecording[];
+  onDeleted: (id: string) => void;
+  onChecked: (row: PublicRecording) => void;
+  onLocked: OnLocked;
+};
 
-  async function operation(row, remove) {
+function Table({ isLoading, rows, onDeleted, onChecked, onLocked }: Props) {
+  const [busy, setBusy] = useState<string | null>(null);
+
+  async function operation(row: PublicRecording, remove: boolean) {
     const unknown = row.status === 'UNKNOWN';
 
     if (
@@ -39,14 +49,16 @@ function Table({ isLoading, rows, onDeleted, onChecked, onLocked }) {
           path: `/file/${row.id}`,
         }).response;
 
-        onChecked(await response.body.json());
+        onChecked((await response.body.json()) as PublicRecording);
       }
     } catch (err) {
       if (isAuthError(err) || getSession() === null) {
         onLocked('Your session expired. Enter the password again.');
       } else {
-        alert(`An error occurred: ${err.message}`);
-        console.error(err.name);
+        const { name, message } = requestError(err);
+
+        alert(`An error occurred: ${message}`);
+        console.error(name);
       }
     } finally {
       setBusy(null);
@@ -68,7 +80,7 @@ function Table({ isLoading, rows, onDeleted, onChecked, onLocked }) {
       <tbody>
         {isLoading && (
           <tr>
-            <td colSpan="6">Loading...</td>
+            <td colSpan={6}>Loading...</td>
           </tr>
         )}
         {rows.map((row) => (
@@ -121,7 +133,7 @@ function Table({ isLoading, rows, onDeleted, onChecked, onLocked }) {
         ))}
         {!isLoading && rows.length < 1 && (
           <tr>
-            <td colSpan="6">
+            <td colSpan={6}>
               No converted text to speech records found. Start adding some using
               the form above.
             </td>
