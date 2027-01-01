@@ -15,19 +15,40 @@ Browser ── CloudFront ── S3 (frontend)
          │              └──── Polly (background tasks → S3)
          └── TokenAuthorizer (Lambda) ── Secrets Manager
 
-CodeBuild ── S3 (frontend)
+deploy.sh ── S3 (frontend)
 ```
 
 ## Deploy
 
-Requires Node.js 26 and the [AWS SAM CLI](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/serverless-sam-cli-install.html) 1.173.0 or later.
+Requires Node.js 26, the AWS CLI, and the [AWS SAM CLI](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/serverless-sam-cli-install.html) 1.173.0 or later.
+
+| Command | Deploys |
+|---|---|
+| `./deploy.sh` | Latest `origin/main` |
+| `./deploy.sh <sha-or-branch>` | That commit, or the branch as pushed to GitHub |
+| `./deploy.sh --local` | Your working tree, including uncommitted changes |
+
+If the frontend step fails, the new backend stays live with the old site. Fix it and rerun.
+
+For your own copy, set `STACK_NAME` to something globally unique; it prefixes the S3 bucket names.
+
+Wait for the `RecordingsByCreatedAt` index to become `ACTIVE` before using the site. CloudFormation can finish its update before an added index is ready.
+
+### GitHub Actions
+
+Merging to `main` deploys once checks pass. To deploy on demand, run the **Checks** workflow from `main` with a branch or full commit SHA.
+
+It can only update the frontend and existing functions. Deploy other `template.yaml` changes with `./deploy.sh --local` before merging, or the workflow's deploy fails and rolls back.
+
+To set it up in an account with the GitHub OIDC provider, create the role, then save its `DeployRoleArn` output as the repository secret `AWS_ROLE_TO_ASSUME`:
 
 ```sh
-sam build
-sam deploy --guided
+aws cloudformation deploy --region us-west-2 --stack-name text-to-speech-github-deploy --template-file deploy-role.yaml --capabilities CAPABILITY_NAMED_IAM
 ```
 
-Set the `SourceVersion` parameter to the Git SHA to deploy. CodeBuild clones this public repo at that SHA to build the frontend ([details](src/WebsiteBuildTrigger/README.md)), so the commit must be pushed. Wait for the `RecordingsByCreatedAt` index to become `ACTIVE`, then open `FrontendURL` from the stack outputs. CloudFormation can finish its update before an added index is ready.
+For your own copy, add `--parameter-overrides GitHubRepository=<owner>/<repo> StackName=<stack-name>` and set the same `STACK_NAME` in the workflow's `deploy` job. Repositories created after July 15, 2026 need `<owner>@<owner-id>/<repo>@<repo-id>` instead, to match [GitHub's newer OIDC subject format](https://docs.github.com/en/actions/reference/security/oidc).
+
+### Existing recordings
 
 Only recordings created with this version appear in the library. Older metadata and audio remain in AWS but cannot be listed or deleted through the app. There is no migration or automatic cleanup; this is a single-user test app.
 
@@ -86,14 +107,14 @@ Uses a deployed backend, whose CORS settings allow `http://localhost:3000`.
 
 3. `npm start`, then open http://localhost:3000 and enter the site password.
 
-Don't run `npm run production` locally. It's for CodeBuild and overwrites `config.js` from `API_URL`.
+`./deploy.sh --local` overwrites `config.js` with the deployed stack's API URL.
 
 ## Tests
 
 No AWS credentials needed; AWS calls are mocked.
 
 ```sh
-for p in src/CreateNewFile src/ListFiles src/GetVoices src/DeleteFile src/WebsiteBuildTrigger src/Auth test/template src/frontend; do
+for p in src/CreateNewFile src/ListFiles src/GetVoices src/DeleteFile src/Auth test/template src/frontend; do
   npm ci --prefix "$p" && npm test --prefix "$p" || break
 done
 sam validate --lint
