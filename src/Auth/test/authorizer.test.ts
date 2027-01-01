@@ -5,17 +5,21 @@ import {
   GetSecretValueCommand,
   SecretsManagerClient,
 } from '@aws-sdk/client-secrets-manager';
+import type { APIGatewayRequestAuthorizerEventV2 } from 'aws-lambda';
 import { mockClient } from 'aws-sdk-client-mock';
+import type { AwsClientStub } from 'aws-sdk-client-mock';
 import { handler } from '../authorizer.ts';
 import { _resetCache, _setNow } from '../secrets.ts';
 import { signToken } from '../token.ts';
 
 const SIGNING = 'signing-material';
-let secrets;
+let secrets: AwsClientStub<SecretsManagerClient>;
 
 const nowSec = () => Math.floor(Date.now() / 1000);
-const call = (authorization) =>
-  handler({ headers: authorization === undefined ? {} : { authorization } });
+const call = (authorization?: string) =>
+  handler({
+    headers: authorization === undefined ? {} : { authorization },
+  } as object as APIGatewayRequestAuthorizerEventV2);
 
 beforeEach(() => {
   process.env.SIGNING_KEY_SECRET_ARN = 'arn:test:signing';
@@ -86,10 +90,10 @@ test('fetches the signing key once within the cache window and again after it', 
 });
 
 test('never logs the token', async () => {
-  const lines = [];
+  const lines: string[] = [];
 
-  for (const m of ['log', 'info', 'warn', 'error', 'debug']) {
-    mock.method(console, m, (...args) => {
+  for (const m of ['log', 'info', 'warn', 'error', 'debug'] as const) {
+    mock.method(console, m, (...args: unknown[]) => {
       lines.push(
         args
           .map((a) =>

@@ -11,15 +11,23 @@ import {
   PollyClient,
   StartSpeechSynthesisTaskCommand,
 } from '@aws-sdk/client-polly';
+import type { APIGatewayProxyEventV2 } from 'aws-lambda';
 import { mockClient } from 'aws-sdk-client-mock';
+import type { AwsClientStub } from 'aws-sdk-client-mock';
 import { handler } from '../index.ts';
 
 const id = '12345678-1234-4123-8123-123456789abc';
-const body = (extra = {}) => ({
-  body: JSON.stringify({ requestId: id, text: 'hello', ...extra }),
-});
-const error = (name) => Object.assign(new Error('PRIVATE-TEXT'), { name });
-let database, polly, records, logs;
+const apiEvent = (event: object) => event as APIGatewayProxyEventV2;
+const body = (extra: object = {}) =>
+  apiEvent({
+    body: JSON.stringify({ requestId: id, text: 'hello', ...extra }),
+  });
+const error = (name: string) =>
+  Object.assign(new Error('PRIVATE-TEXT'), { name });
+let database: AwsClientStub<DynamoDBDocumentClient>,
+  polly: AwsClientStub<PollyClient>,
+  records: Map<string, Record<string, any>>,
+  logs: string[];
 
 beforeEach(() => {
   process.env.BUCKET_NAME = 'audio';
@@ -28,8 +36,10 @@ beforeEach(() => {
   records = new Map();
   logs = [];
 
-  for (const method of ['log', 'info', 'warn', 'error', 'debug']) {
-    mock.method(console, method, (...args) => logs.push(util.inspect(args)));
+  for (const method of ['log', 'info', 'warn', 'error', 'debug'] as const) {
+    mock.method(console, method, (...args: unknown[]) =>
+      logs.push(util.inspect(args)),
+    );
   }
 
   database = mockClient(DynamoDBDocumentClient);
@@ -47,9 +57,11 @@ beforeEach(() => {
     .on(GetCommand)
     .callsFake((input) => ({ Item: records.get(input.Key.id) }));
   database.on(UpdateCommand).callsFake((input) => {
-    const record = records.get(input.Key.id);
+    const record = records.get(input.Key.id)!;
 
-    for (const [name, key] of Object.entries(input.ExpressionAttributeNames)) {
+    for (const [name, key] of Object.entries<string>(
+      input.ExpressionAttributeNames,
+    )) {
       if (name.startsWith('#p')) {
         record[key] = input.ExpressionAttributeValues[name.replace('#', ':')];
       }
@@ -69,7 +81,9 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
-  const calls = [database, polly].flatMap((client) => client.calls());
+  const calls = [database, polly].flatMap((client): { args: object[] }[] =>
+    client.calls(),
+  );
 
   database.restore();
   polly.restore();
@@ -77,7 +91,8 @@ afterEach(() => {
 
   for (const { args } of calls) {
     assert.ok(
-      args[1]?.abortSignal instanceof AbortSignal,
+      (args[1] as { abortSignal?: unknown } | undefined)?.abortSignal instanceof
+        AbortSignal,
       `${args[0].constructor.name} has no abort signal`,
     );
   }
@@ -85,8 +100,8 @@ afterEach(() => {
 
 test('rejects malformed UUID, JSON, text and voice before creating or starting a job', async () => {
   for (const event of [
-    { body: '{' },
-    { body: 'null' },
+    apiEvent({ body: '{' }),
+    apiEvent({ body: 'null' }),
     body({ requestId: 'bad' }),
     body({ requestId: 12 }),
     body({ text: '' }),
@@ -107,7 +122,7 @@ test('returns 202 with public metadata, starts native Polly and saves its actual
 
   assert.equal(response.statusCode, 202);
 
-  const row = JSON.parse(response.body);
+  const row = JSON.parse(response.body!);
 
   assert.equal(row.status, 'QUEUED');
   assert.equal(row.id, id);
@@ -120,7 +135,7 @@ test('returns 202 with public metadata, starts native Polly and saves its actual
     'voice',
   ]);
 
-  const saved = records.get(id);
+  const saved = records.get(id)!;
 
   assert.equal(saved.objectKey, `${id}.task-1.mp3`);
   assert.equal(saved.taskId, 'task-1');
@@ -156,9 +171,9 @@ test('keeps an accepted task ID when its output URI is missing or unrecognized',
     const response = await handler(body());
 
     assert.equal(response.statusCode, 202);
-    assert.equal(JSON.parse(response.body).status, 'QUEUED');
-    assert.equal(records.get(id).taskId, 'task-1');
-    assert.equal(records.get(id).objectKey, undefined);
+    assert.equal(JSON.parse(response.body!).status, 'QUEUED');
+    assert.equal(records.get(id)!.taskId, 'task-1');
+    assert.equal(records.get(id)!.objectKey, undefined);
   }
 });
 
@@ -180,10 +195,10 @@ test('accepts global path-style and virtual-hosted S3 output URIs for the config
     const response = await handler(body());
 
     assert.equal(
-      JSON.parse(response.body).url,
+      JSON.parse(response.body!).url,
       `https://audio.example.com/${id}.task-1.mp3`,
     );
-    assert.equal(records.get(id).status, 'COMPLETE');
+    assert.equal(records.get(id)!.status, 'COMPLETE');
   }
 });
 
@@ -194,8 +209,8 @@ test('accepts the UTF-16 boundary and truncates previews without splitting a sur
     (await handler(body({ text, voice: 'Joanna' }))).statusCode,
     202,
   );
-  assert.equal(records.get(id).text, '😀'.repeat(1500));
-  assert.equal(records.get(id).voice, 'Joanna');
+  assert.equal(records.get(id)!.text, '😀'.repeat(1500));
+  assert.equal(records.get(id)!.voice, 'Joanna');
   assert.equal(
     polly.commandCalls(StartSpeechSynthesisTaskCommand)[0].args[0].input.Text,
     text,
@@ -224,7 +239,7 @@ test('an ambiguous metadata write never starts Polly and a retry can find the ex
 
   const retry = await handler(body());
 
-  assert.equal(JSON.parse(retry.body).status, 'STARTING');
+  assert.equal(JSON.parse(retry.body!).status, 'STARTING');
   assert.equal(polly.calls().length, 0);
 });
 
@@ -233,37 +248,39 @@ for (const [name, status, code] of [
   ['ThrottlingException', 'FAILED', 429],
   ['TimeoutError', 'UNKNOWN', 202],
   ['ServiceFailureException', 'UNKNOWN', 202],
-]) {
+] as const) {
   test(`${name} becomes ${status} without resynthesis or leaking service details`, async () => {
     polly.on(StartSpeechSynthesisTaskCommand).rejects(error(name));
 
     const response = await handler(body());
 
     assert.equal(response.statusCode, code);
-    assert.equal(JSON.parse(response.body).status, status);
-    assert.equal(records.get(id).status, status);
+    assert.equal(JSON.parse(response.body!).status, status);
+    assert.equal(records.get(id)!.status, status);
     assert.equal((await handler(body())).statusCode, 202);
     assert.equal(polly.calls().length, 1);
-    assert.ok(!response.body.includes('PRIVATE-TEXT'));
+    assert.ok(!response.body!.includes('PRIVATE-TEXT'));
   });
 }
 
 test('an accepted task with a failed metadata update remains uncertain and cannot start twice', async () => {
   database.on(UpdateCommand).rejects(error('ServiceUnavailable'));
 
-  assert.equal(JSON.parse((await handler(body())).body).status, 'UNKNOWN');
-  assert.equal(JSON.parse((await handler(body())).body).status, 'STARTING');
+  assert.equal(JSON.parse((await handler(body())).body!).status, 'UNKNOWN');
+  assert.equal(JSON.parse((await handler(body())).body!).status, 'STARTING');
   assert.equal(polly.calls().length, 1);
 });
 
 test('logs request identifiers without headers, text, or raw service errors', async () => {
   polly.on(StartSpeechSynthesisTaskCommand).rejects(error('TimeoutError'));
-  await handler({
-    ...body({ text: 'PRIVATE-TEXT' }),
-    headers: { authorization: 'PRIVATE-TOKEN' },
-    requestContext: { requestId: 'req-1' },
-    routeKey: 'POST /file',
-  });
+  await handler(
+    apiEvent({
+      ...body({ text: 'PRIVATE-TEXT' }),
+      headers: { authorization: 'PRIVATE-TOKEN' },
+      requestContext: { requestId: 'req-1' },
+      routeKey: 'POST /file',
+    }),
+  );
 
   assert.ok(logs.some((line) => line.includes('req-1')));
   assert.ok(

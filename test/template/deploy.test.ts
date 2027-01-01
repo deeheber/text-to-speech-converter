@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
+import type { TestContext } from 'node:test';
 
 const script = fileURLToPath(new URL('../../deploy.sh', import.meta.url));
 
@@ -29,7 +30,7 @@ case "$name $*" in
 esac
 `;
 
-const setup = (t) => {
+const setup = (t: TestContext) => {
   const dir = mkdtempSync(join(tmpdir(), 'deploy-test-'));
   const repo = join(dir, 'repo');
   const bin = join(dir, 'bin');
@@ -45,9 +46,9 @@ const setup = (t) => {
     GIT_COMMITTER_NAME: 'test',
     GIT_COMMITTER_EMAIL: 'test@example.com',
   };
-  const git = (...args) =>
+  const git = (...args: string[]) =>
     execFileSync('git', args, { cwd: repo, env, encoding: 'utf8' });
-  const writeSource = (value) =>
+  const writeSource = (value: string) =>
     writeFileSync(join(repo, 'src/frontend/source'), value);
 
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -61,7 +62,7 @@ const setup = (t) => {
     writeFileSync(join(bin, name), stub, { mode: 0o755 });
   }
 
-  const run = (args, extraEnv) => {
+  const run = (args: string[], extraEnv?: Record<string, string>) => {
     const result = spawnSync('./deploy.sh', args, {
       cwd: repo,
       env: { ...env, ...extraEnv },

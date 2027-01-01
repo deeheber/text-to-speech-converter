@@ -12,12 +12,16 @@ import {
   GetSpeechSynthesisTaskCommand,
 } from '@aws-sdk/client-polly';
 import { S3Client, ListObjectsV2Command } from '@aws-sdk/client-s3';
+import type { APIGatewayProxyEventV2 } from 'aws-lambda';
 import { mockClient } from 'aws-sdk-client-mock';
+import type { AwsClientStub } from 'aws-sdk-client-mock';
+import type { PublicRecording, Recording } from '../../types.ts';
 import { handler } from '../index.ts';
 
 const id = '12345678-1234-4123-8123-123456789abc';
 const key = `${id}.task-1.mp3`;
-const row = (extra = {}) => ({
+const apiEvent = (event: object) => event as APIGatewayProxyEventV2;
+const row = (extra: Partial<Recording> = {}): Recording => ({
   id,
   text: 'hello',
   voice: 'Matthew',
@@ -31,7 +35,11 @@ const row = (extra = {}) => ({
   requestHash: 'private-hash',
   ...extra,
 });
-let database, polly, storage, items, logs;
+let database: AwsClientStub<DynamoDBDocumentClient>,
+  polly: AwsClientStub<PollyClient>,
+  storage: AwsClientStub<S3Client>,
+  items: Recording[],
+  logs: string[];
 
 beforeEach(() => {
   process.env.AWS_REGION = 'us-west-2';
@@ -40,8 +48,10 @@ beforeEach(() => {
   items = [row()];
   logs = [];
 
-  for (const method of ['log', 'info', 'warn', 'error', 'debug']) {
-    mock.method(console, method, (...args) => logs.push(util.inspect(args)));
+  for (const method of ['log', 'info', 'warn', 'error', 'debug'] as const) {
+    mock.method(console, method, (...args: unknown[]) =>
+      logs.push(util.inspect(args)),
+    );
   }
 
   database = mockClient(DynamoDBDocumentClient);
@@ -53,9 +63,12 @@ beforeEach(() => {
     Item: structuredClone(items.find((r) => r.id === input.Key.id)),
   }));
   database.on(UpdateCommand).callsFake((input) => {
-    const item = items.find((r) => r.id === input.Key.id);
+    const item = items.find((r) => r.id === input.Key.id) as Record<
+      string,
+      unknown
+    >;
 
-    for (const [name, field] of Object.entries(
+    for (const [name, field] of Object.entries<string>(
       input.ExpressionAttributeNames,
     )) {
       if (
@@ -82,7 +95,9 @@ beforeEach(() => {
   storage.rejects(new Error('Unexpected storage command'));
 });
 afterEach(() => {
-  const calls = [database, polly, storage].flatMap((client) => client.calls());
+  const calls = [database, polly, storage].flatMap(
+    (client): { args: object[] }[] => client.calls(),
+  );
 
   database.restore();
   polly.restore();
@@ -91,13 +106,15 @@ afterEach(() => {
 
   for (const { args } of calls) {
     assert.ok(
-      args[1]?.abortSignal instanceof AbortSignal,
+      (args[1] as { abortSignal?: unknown } | undefined)?.abortSignal instanceof
+        AbortSignal,
       `${args[0].constructor.name} has no abort signal`,
     );
   }
 });
 
-const parse = async (event = {}) => JSON.parse((await handler(event)).body);
+const parse = async (event: object = {}) =>
+  JSON.parse((await handler(apiEvent(event))).body!);
 
 test('uses bounded descending index queries and returns opaque continuation keys with no internals', async () => {
   items = [
@@ -149,7 +166,7 @@ test('uses bounded descending index queries and returns opaque continuation keys
 });
 
 test('rejects invalid pagination keys and IDs without AWS calls', async () => {
-  const cursor = (value) =>
+  const cursor = (value: unknown) =>
     Buffer.from(JSON.stringify(value)).toString('base64url');
 
   for (const queryStringParameters of [
@@ -164,11 +181,14 @@ test('rejects invalid pagination keys and IDs without AWS calls', async () => {
     },
     { cursor: cursor({ id, library: 'ALL', orderKey: `1000000000000#wrong` }) },
   ]) {
-    assert.equal((await handler({ queryStringParameters })).statusCode, 400);
+    assert.equal(
+      (await handler(apiEvent({ queryStringParameters }))).statusCode,
+      400,
+    );
   }
 
   assert.equal(
-    (await handler({ pathParameters: { id: 'bad' } })).statusCode,
+    (await handler(apiEvent({ pathParameters: { id: 'bad' } }))).statusCode,
     400,
   );
   assert.equal(database.calls().length, 0);
@@ -179,7 +199,7 @@ for (const [taskStatus, status, revision] of [
   ['inProgress', 'PROCESSING', 2],
   ['completed', 'COMPLETE', 2],
   ['failed', 'FAILED', 2],
-]) {
+] as const) {
   test(`refreshes ${taskStatus} with a guarded write and only exposes a complete download`, async () => {
     polly
       .on(GetSpeechSynthesisTaskCommand)
@@ -192,13 +212,13 @@ for (const [taskStatus, status, revision] of [
 
     const update = database.commandCalls(UpdateCommand)[0].args[0].input;
 
-    assert.match(update.ConditionExpression, /attribute_exists\(id\)/);
+    assert.match(update.ConditionExpression!, /attribute_exists\(id\)/);
     assert.match(
-      update.ConditionExpression,
+      update.ConditionExpression!,
       /attribute_not_exists\(deleting\)/,
     );
-    assert.equal(update.ExpressionAttributeValues[':before'], 1);
-    assert.equal(update.ExpressionAttributeValues[':revision'], revision);
+    assert.equal(update.ExpressionAttributeValues![':before'], 1);
+    assert.equal(update.ExpressionAttributeValues![':revision'], revision);
   });
 }
 
@@ -228,7 +248,7 @@ test('unrecognized output URIs do not block task status updates or completed-out
     ['inProgress', 'PROCESSING'],
     ['failed', 'FAILED'],
     ['completed', 'COMPLETE'],
-  ]) {
+  ] as const) {
     items = [row({ objectKey: undefined })];
     polly.on(GetSpeechSynthesisTaskCommand).resolves({
       SynthesisTask: { TaskStatus, OutputUri: 'not a URL' },
@@ -249,7 +269,7 @@ test('lost task IDs recover exactly one matching output and never infer failure 
     [[{ Key: key }, { Key: `${id}.other.mp3` }], false, 'UNKNOWN'],
     [[{ Key: key }], true, 'UNKNOWN'],
     [[{ Key: 'another-job.mp3' }], false, 'UNKNOWN'],
-  ]) {
+  ] as [{ Key: string }[], boolean, string][]) {
     items = [
       row({ taskId: undefined, objectKey: undefined, status: 'STARTING' }),
     ];
@@ -336,14 +356,14 @@ test('refresh selects the five least recently checked rows, then gives later row
   assert.ok(
     !database
       .commandCalls(UpdateCommand)
-      .some((call) => call.args[0].input.Key.id === items[5].id),
+      .some((call) => call.args[0].input.Key!.id === items[5].id),
   );
 
   database.resetHistory();
   await parse();
 
   assert.equal(
-    database.commandCalls(UpdateCommand)[0].args[0].input.Key.id,
+    database.commandCalls(UpdateCommand)[0].args[0].input.Key!.id,
     items[5].id,
   );
 });
@@ -358,7 +378,7 @@ test('refresh enforces its shared Polly rate and stops once the request budget i
     }),
   ];
 
-  const starts = [];
+  const starts: number[] = [];
 
   polly.on(GetSpeechSynthesisTaskCommand).callsFake(() => {
     starts.push(Date.now());
@@ -390,7 +410,10 @@ test('conditional refresh conflicts read the current record and never recreate d
   database.on(GetCommand).resolves({});
 
   assert.deepEqual((await parse()).Items, []);
-  assert.equal((await handler({ pathParameters: { id } })).statusCode, 404);
+  assert.equal(
+    (await handler(apiEvent({ pathParameters: { id } }))).statusCode,
+    404,
+  );
 
   database.on(GetCommand).resolves({ Item: row({ status: 'COMPLETE' }) });
 
@@ -409,12 +432,12 @@ test('a failed re-read after a refresh conflict preserves the rest of the page',
     .rejects({ name: 'ConditionalCheckFailedException' });
   database.on(GetCommand).rejects({ name: 'TimeoutError' });
 
-  const response = await handler({});
-  const page = JSON.parse(response.body);
+  const response = await handler(apiEvent({}));
+  const page = JSON.parse(response.body!);
 
   assert.equal(response.statusCode, 200);
   assert.deepEqual(
-    page.Items.map((item) => item.status),
+    page.Items.map((item: PublicRecording) => item.status),
     ['QUEUED', 'FAILED'],
   );
 });
@@ -426,7 +449,7 @@ test('unchanged status refreshes update fairness timestamps without invalidating
   await parse();
 
   assert.equal(items[0].revision, 2);
-  const checkedAt = items[0].lastCheckedAt;
+  const checkedAt = items[0].lastCheckedAt!;
 
   mock.method(Date, 'now', () => checkedAt + 1000);
   await parse();
@@ -450,14 +473,16 @@ test('single-record lookup returns public metadata and uses a consistent read', 
 test('does not leak tokens, recording text, or raw AWS errors into logs or errors', async () => {
   database.on(QueryCommand).rejects(new Error('PRIVATE-TEXT'));
 
-  const response = await handler({
-    headers: { authorization: 'PRIVATE-TOKEN' },
-    requestContext: { requestId: 'req-1' },
-    routeKey: 'GET /file',
-  });
+  const response = await handler(
+    apiEvent({
+      headers: { authorization: 'PRIVATE-TOKEN' },
+      requestContext: { requestId: 'req-1' },
+      routeKey: 'GET /file',
+    }),
+  );
 
   assert.equal(response.statusCode, 503);
-  assert.ok(!response.body.includes('PRIVATE-TEXT'));
+  assert.ok(!response.body!.includes('PRIVATE-TEXT'));
   assert.ok(logs.some((line) => line.includes('req-1')));
   assert.ok(
     logs.every(
