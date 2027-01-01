@@ -6,10 +6,10 @@ import {
 const CACHE_TTL_MS = 300_000;
 
 const client = new SecretsManagerClient({});
-const cache = new Map();
+const cache = new Map<string, { value: string; fetchedAt: number }>();
 let now = Date.now;
 
-export const getSecret = async (arn) => {
+export const getSecret = async (arn: string): Promise<string> => {
   const hit = cache.get(arn);
 
   if (hit && now() - hit.fetchedAt < CACHE_TTL_MS) {
@@ -21,15 +21,15 @@ export const getSecret = async (arn) => {
     new GetSecretValueCommand({ SecretId: arn }),
   );
 
-  cache.set(arn, { value: SecretString, fetchedAt });
+  cache.set(arn, { value: SecretString!, fetchedAt });
 
-  return SecretString;
+  return SecretString!;
 };
 
 export const _resetCache = () => {
   cache.clear();
 };
 
-export const _setNow = (fn) => {
+export const _setNow = (fn?: () => number) => {
   now = fn ?? Date.now;
 };

@@ -6,7 +6,7 @@ import { PollyClient, DescribeVoicesCommand } from '@aws-sdk/client-polly';
 
 import { mockClient } from 'aws-sdk-client-mock';
 
-import { handler } from '../index.js';
+import { handler } from '../index.ts';
 
 let polly;
 

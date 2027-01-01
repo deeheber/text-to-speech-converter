@@ -1,14 +1,33 @@
-import { GetSpeechSynthesisTaskCommand } from '@aws-sdk/client-polly';
-import { ListObjectsV2Command } from '@aws-sdk/client-s3';
-import { GetCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import type { PublicRecording, Recording } from '../types.ts';
+import {
+  GetSpeechSynthesisTaskCommand,
+  type PollyClient,
+  type SynthesisTask,
+} from '@aws-sdk/client-polly';
+import { ListObjectsV2Command, type S3Client } from '@aws-sdk/client-s3';
+import {
+  GetCommand,
+  UpdateCommand,
+  type DynamoDBDocumentClient,
+} from '@aws-sdk/lib-dynamodb';
 import { setTimeout as sleep } from 'node:timers/promises';
+
+type Patch = Partial<Recording>;
+
+type Services = {
+  database: DynamoDBDocumentClient;
+  polly: PollyClient;
+  storage: S3Client;
+  deadline: number;
+  clock: { nextPollyAt: number };
+};
 
 export const uuid =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-export const unfinished = (item) =>
+export const unfinished = (item: Recording) =>
   ['STARTING', 'QUEUED', 'PROCESSING', 'UNKNOWN'].includes(item.status) &&
   !item.deleting;
-export const publicRecord = (item) => {
+export const publicRecord = (item: Recording): PublicRecording => {
   const { id, text, voice, createdAt, status, message } = item;
 
   return {
@@ -25,19 +44,19 @@ export const publicRecord = (item) => {
       : {}),
   };
 };
-export const validKey = (key, id) =>
+export const validKey = (key: unknown, id: string): key is string =>
   typeof key === 'string' &&
   uuid.test(id) &&
   new RegExp(`^${id}\\.[a-zA-Z0-9_-]+\\.mp3$`).test(key);
 
-function taskKey(uri, id) {
+function taskKey(uri: string | undefined, id: string): string | undefined {
   if (!uri) {
     return undefined;
   }
 
   try {
     const url = new URL(uri);
-    const bucket = process.env.BUCKET_NAME;
+    const bucket = process.env.BUCKET_NAME!;
     const path = decodeURIComponent(url.pathname.slice(1));
     const virtualHost = [
       `${bucket}.s3.${process.env.AWS_REGION}.amazonaws.com`,
@@ -64,33 +83,32 @@ function taskKey(uri, id) {
   }
 }
 
-const unknown = {
+const unknown: Patch = {
   status: 'UNKNOWN',
   message:
     'Conversion outcome is uncertain. Check status before submitting another attempt.',
 };
 
 export async function refresh(
-  item,
-  { database, polly, storage, deadline, clock },
-) {
-  const send = (client, command) =>
-    client.send(command, {
-      abortSignal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
-    });
+  item: Recording,
+  { database, polly, storage, deadline, clock }: Services,
+): Promise<Recording | null | undefined> {
+  const sendOptions = () => ({
+    abortSignal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
+  });
 
   if (!unfinished(item) || Date.now() >= deadline - 100) {
     return item;
   }
 
-  const recoverOutput = async (knownKey) => {
-    const result = await send(
-      storage,
+  const recoverOutput = async (knownKey?: string): Promise<Patch> => {
+    const result = await storage.send(
       new ListObjectsV2Command({
         Bucket: process.env.BUCKET_NAME,
         Prefix: knownKey ?? `${item.id}.`,
         MaxKeys: 2,
       }),
+      sendOptions(),
     );
     const matches = (result.Contents ?? []).filter(
       ({ Key }) => validKey(Key, item.id) && (!knownKey || Key === knownKey),
@@ -100,7 +118,7 @@ export async function refresh(
       ? { status: 'COMPLETE', objectKey: matches[0].Key }
       : { ...unknown };
   };
-  let patch = {};
+  let patch: Patch = {};
 
   try {
     if (item.taskId) {
@@ -116,15 +134,15 @@ export async function refresh(
 
       clock.nextPollyAt = Date.now() + 500;
 
-      let task;
+      let task: SynthesisTask | undefined;
 
       try {
-        ({ SynthesisTask: task } = await send(
-          polly,
+        ({ SynthesisTask: task } = await polly.send(
           new GetSpeechSynthesisTaskCommand({ TaskId: item.taskId }),
+          sendOptions(),
         ));
       } catch (error) {
-        if (error.name !== 'SynthesisTaskNotFoundException') {
+        if ((error as Error).name !== 'SynthesisTaskNotFoundException') {
           throw error;
         }
       }
@@ -166,14 +184,14 @@ export async function refresh(
     }
   } catch (error) {
     /* A failed lookup establishes neither synthesis failure nor missing output. */
-    console.error('Refresh recording failed', error.name);
+    console.error('Refresh recording failed', (error as Error).name);
   }
 
   if (Date.now() >= deadline - 100) {
     return item;
   }
 
-  const next = {
+  const next: Recording = {
     ...item,
     ...patch,
     lastCheckedAt: Date.now(),
@@ -183,22 +201,21 @@ export async function refresh(
     delete next.message;
   }
 
-  const changed = ['status', 'objectKey', 'message'].some(
+  const changed = (['status', 'objectKey', 'message'] as const).some(
     (field) => next[field] !== item[field],
   );
   next.revision = item.revision + (changed ? 1 : 0);
 
-  const fields = [
+  const fields: (keyof Recording)[] = [
     'status',
     'lastCheckedAt',
     'revision',
-    ...(next.objectKey ? ['objectKey'] : []),
-    ...(next.message ? ['message'] : []),
+    ...(next.objectKey ? (['objectKey'] as const) : []),
+    ...(next.message ? (['message'] as const) : []),
   ];
 
   try {
-    const updated = await send(
-      database,
+    const updated = await database.send(
       new UpdateCommand({
         TableName: process.env.TABLE_NAME,
         Key: { id: item.id },
@@ -216,29 +233,33 @@ export async function refresh(
         },
         ReturnValues: 'ALL_NEW',
       }),
+      sendOptions(),
     );
 
-    return updated.Attributes;
+    return updated.Attributes as Recording | undefined;
   } catch (error) {
-    if (error.name === 'ConditionalCheckFailedException') {
+    if ((error as Error).name === 'ConditionalCheckFailedException') {
       try {
-        const current = await send(
-          database,
+        const current = await database.send(
           new GetCommand({
             TableName: process.env.TABLE_NAME,
             Key: { id: item.id },
             ConsistentRead: true,
           }),
+          sendOptions(),
         );
 
-        return current.Item ?? null;
+        return (current.Item as Recording | undefined) ?? null;
       } catch (readError) {
-        console.error('Read refreshed status failed', readError.name);
+        console.error(
+          'Read refreshed status failed',
+          (readError as Error).name,
+        );
         return item;
       }
     }
 
-    console.error('Save refreshed status failed', error.name);
+    console.error('Save refreshed status failed', (error as Error).name);
 
     return item;
   }

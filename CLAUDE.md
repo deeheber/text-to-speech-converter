@@ -9,6 +9,6 @@
 
 - Never log the raw event; it carries the `Authorization` header. Log only `requestId` and `routeKey`.
 - In `src/Auth/`, never log headers, bodies, passwords, tokens or keys. Log errors by `err.name`.
-- Compare credentials only with `crypto.timingSafeEqual`. Keep token code in `src/Auth/token.mjs`, with no JWT libraries.
+- Compare credentials only with `crypto.timingSafeEqual`. Keep token code in `src/Auth/token.ts`, with no JWT libraries.
 - Never put secret values in `template.yaml`, `config.js` or source. Lambdas get ARNs only.
 - The frontend stores only the token, never the password. No `sessionStorage`, cookies or logged credentials.

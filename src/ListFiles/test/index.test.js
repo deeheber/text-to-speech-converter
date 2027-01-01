@@ -13,7 +13,7 @@ import {
 } from '@aws-sdk/client-polly';
 import { S3Client, ListObjectsV2Command } from '@aws-sdk/client-s3';
 import { mockClient } from 'aws-sdk-client-mock';
-import { handler } from '../index.js';
+import { handler } from '../index.ts';
 
 const id = '12345678-1234-4123-8123-123456789abc';
 const key = `${id}.task-1.mp3`;
@@ -82,10 +82,19 @@ beforeEach(() => {
   storage.rejects(new Error('Unexpected storage command'));
 });
 afterEach(() => {
+  const calls = [database, polly, storage].flatMap((client) => client.calls());
+
   database.restore();
   polly.restore();
   storage.restore();
   mock.restoreAll();
+
+  for (const { args } of calls) {
+    assert.ok(
+      args[1]?.abortSignal instanceof AbortSignal,
+      `${args[0].constructor.name} has no abort signal`,
+    );
+  }
 });
 
 const parse = async (event = {}) => JSON.parse((await handler(event)).body);

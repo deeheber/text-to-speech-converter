@@ -1,0 +1,37 @@
+{
+  "$schema": "./src/frontend/node_modules/oxlint/configuration_schema.json",
+  "categories": { "correctness": "error" },
+  "rules": {
+    "curly": ["error", "all"],
+    "no-case-declarations": "error",
+    "no-empty": "error",
+    "no-fallthrough": "error",
+    "no-prototype-builtins": "error",
+    "no-redeclare": "error",
+    "no-regex-spaces": "error",
+    "no-undef": "error",
+    "no-unexpected-multiline": "error",
+    "no-useless-assignment": "error",
+    "preserve-caught-error": "error"
+  },
+  "env": { "node": true },
+  "ignorePatterns": [
+    ".aws-sam/**",
+    "src/frontend/build/**",
+    "src/frontend/src/config.js"
+  ],
+  "overrides": [
+    {
+      "files": ["src/frontend/**"],
+      "plugins": ["react"],
+      "env": { "browser": true, "node": false },
+      "rules": {
+        "no-unused-vars": ["error", { "varsIgnorePattern": "^[A-Z]" }],
+        "react/rules-of-hooks": "error",
+        "react/exhaustive-deps": "warn",
+        "react/set-state-in-effect": "off",
+        "react/only-export-components": ["warn", { "allowConstantExport": true }]
+      }
+    }
+  ]
+}

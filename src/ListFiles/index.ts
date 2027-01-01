@@ -1,3 +1,9 @@
+import type {
+  APIGatewayProxyEventQueryStringParameters,
+  APIGatewayProxyEventV2,
+  APIGatewayProxyStructuredResultV2,
+} from 'aws-lambda';
+import type { PublicRecording, Recording, RecordingPage } from '../types.ts';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import {
   DynamoDBDocumentClient,
@@ -6,14 +12,17 @@ import {
 } from '@aws-sdk/lib-dynamodb';
 import { PollyClient } from '@aws-sdk/client-polly';
 import { S3Client } from '@aws-sdk/client-s3';
-import { publicRecord, refresh, unfinished, uuid } from './recordings.mjs';
+import { publicRecord, refresh, unfinished, uuid } from './recordings.ts';
 
-const reply = (statusCode, body) => ({
+const reply = (
+  statusCode: number,
+  body: string | PublicRecording | RecordingPage,
+): APIGatewayProxyStructuredResultV2 => ({
   statusCode,
   body: JSON.stringify(body),
 });
 
-function parameters(query = {}) {
+function parameters(query: APIGatewayProxyEventQueryStringParameters = {}) {
   const rawLimit = query.limit ?? '10';
 
   if (!/^(?:[1-9]|[1-4][0-9]|50)$/.test(rawLimit)) {
@@ -45,7 +54,9 @@ function parameters(query = {}) {
   return { limit: Number(rawLimit), key };
 }
 
-export const handler = async (event) => {
+export const handler = async (
+  event: APIGatewayProxyEventV2,
+): Promise<APIGatewayProxyStructuredResultV2> => {
   console.log('ListFiles invoked', {
     requestId: event.requestContext?.requestId,
     routeKey: event.routeKey,
@@ -96,7 +107,7 @@ export const handler = async (event) => {
         return reply(404, 'Recording not found');
       }
 
-      const item = await refresh(Item, services);
+      const item = await refresh(Item as Recording, services);
 
       return item
         ? reply(200, publicRecord(item))
@@ -116,8 +127,10 @@ export const handler = async (event) => {
       }),
       { abortSignal: AbortSignal.timeout(Math.max(1, deadline - Date.now())) },
     );
-    const updates = new Map();
-    const pending = Items.filter(unfinished)
+    const updates = new Map<string, Recording | null | undefined>();
+    const recordings = Items as Recording[];
+    const pending = recordings
+      .filter(unfinished)
       .sort(
         (a, b) =>
           (a.lastCheckedAt ?? 0) - (b.lastCheckedAt ?? 0) ||
@@ -130,17 +143,16 @@ export const handler = async (event) => {
     }
 
     return reply(200, {
-      Items: Items.map((item) =>
-        updates.has(item.id) ? updates.get(item.id) : item,
-      )
-        .filter(Boolean)
+      Items: recordings
+        .map((item) => (updates.has(item.id) ? updates.get(item.id) : item))
+        .filter((item) => !!item)
         .map(publicRecord),
       nextCursor: LastEvaluatedKey
         ? Buffer.from(JSON.stringify(LastEvaluatedKey)).toString('base64url')
         : null,
     });
   } catch (error) {
-    console.error('List recordings failed', error.name);
+    console.error('List recordings failed', (error as Error).name);
 
     return reply(503, 'Recordings could not be loaded. Please try again.');
   }

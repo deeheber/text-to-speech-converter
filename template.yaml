@@ -148,6 +148,8 @@ Resources:
                 AWS:SourceArn: !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${Distribution}
   CreateNewFile:
     Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
     Properties:
       FunctionName: !Sub ${AWS::StackName}-CreateNewFile
       Description: !Sub
@@ -201,6 +203,8 @@ Resources:
             TimeoutInMillis: 29000
   DeleteFile:
     Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
     Properties:
       FunctionName: !Sub ${AWS::StackName}-DeleteFile
       Description: !Sub
@@ -253,6 +257,8 @@ Resources:
             TimeoutInMillis: 29000
   GetVoices:
     Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
     Properties:
       FunctionName: !Sub ${AWS::StackName}-GetVoices
       Description: !Sub
@@ -285,6 +291,8 @@ Resources:
             TimeoutInMillis: 29000
   ListFiles:
     Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
     Properties:
       FunctionName: !Sub ${AWS::StackName}-ListFiles
       Description: !Sub
@@ -346,6 +354,8 @@ Resources:
             TimeoutInMillis: 29000
   Login:
     Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
     Properties:
       FunctionName: !Sub ${AWS::StackName}-Login
       Description: !Sub
@@ -385,6 +395,8 @@ Resources:
               Authorizer: NONE
   TokenAuthorizer:
     Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
     Properties:
       FunctionName: !Sub ${AWS::StackName}-TokenAuthorizer
       Description: !Sub

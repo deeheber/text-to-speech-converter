@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { test } from 'node:test';
-import { passwordMatches, signToken, verifyToken } from '../token.mjs';
+import { passwordMatches, signToken, verifyToken } from '../token.ts';
 
 const KEY = 'test-key';
 const NOW = 1_700_000_000;

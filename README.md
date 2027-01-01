@@ -120,12 +120,13 @@ done
 sam validate --lint
 ```
 
-Formatting and linting use the frontend development dependencies:
+Formatting, linting and backend type checking use the frontend development dependencies:
 
 ```sh
 npm run format:check --prefix src/frontend
 npm run lint --prefix src/frontend
 npm run lint:backend --prefix src/frontend
+npm run typecheck:backend --prefix src/frontend
 ```
 
 Use `npm run format --prefix src/frontend` to format source and tests.

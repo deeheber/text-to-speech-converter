@@ -6,7 +6,8 @@
     "test": "node --test"
   },
   "dependencies": {
-    "@aws-sdk/client-secrets-manager": "^3.1200.0"
+    "@aws-sdk/client-secrets-manager": "^3.1200.0",
+    "esbuild": "^0.28.2"
   },
   "devDependencies": {
     "aws-sdk-client-mock": "^4.1.0"

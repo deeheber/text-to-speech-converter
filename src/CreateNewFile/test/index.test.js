@@ -12,7 +12,7 @@ import {
   StartSpeechSynthesisTaskCommand,
 } from '@aws-sdk/client-polly';
 import { mockClient } from 'aws-sdk-client-mock';
-import { handler } from '../index.js';
+import { handler } from '../index.ts';
 
 const id = '12345678-1234-4123-8123-123456789abc';
 const body = (extra = {}) => ({
@@ -69,9 +69,18 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  const calls = [database, polly].flatMap((client) => client.calls());
+
   database.restore();
   polly.restore();
   mock.restoreAll();
+
+  for (const { args } of calls) {
+    assert.ok(
+      args[1]?.abortSignal instanceof AbortSignal,
+      `${args[0].constructor.name} has no abort signal`,
+    );
+  }
 });
 
 test('rejects malformed UUID, JSON, text and voice before creating or starting a job', async () => {
@@ -124,7 +133,6 @@ test('returns 202 with public metadata, starts native Polly and saves its actual
   assert.equal(command.args[0].input.Text, 'hello');
   assert.equal(command.args[0].input.Engine, 'standard');
   assert.equal(await command.thisValue.config.maxAttempts(), 1);
-  assert.ok(command.args[1].abortSignal instanceof AbortSignal);
   assert.equal(
     database.commandCalls(PutCommand)[0].args[0].input.ConditionExpression,
     'attribute_not_exists(id)',
