@@ -69,7 +69,7 @@ test('function environments match the functions table', () => {
     const props = resources[name].Properties;
 
     assert.equal(props.CodeUri, 'src/Auth');
-    assert.equal(props.Runtime, 'nodejs24.x');
+    assert.equal(props.Runtime, 'nodejs26.x');
     assert.deepEqual(props.Architectures, ['arm64']);
     assert.equal(props.Tracing, 'Active');
     assert.equal(props.MemorySize, 256);
