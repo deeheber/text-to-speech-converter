@@ -21,10 +21,13 @@ const customTags = [
   ...scalarAndSeq('!Join', 'Fn::Join'),
 ];
 
-const template = parse(
-  readFileSync(new URL('../../template.yaml', import.meta.url), 'utf8'),
-  { customTags },
-);
+const readTemplate = (name) =>
+  parse(readFileSync(new URL(`../../${name}`, import.meta.url), 'utf8'), {
+    customTags,
+  });
+
+const template = readTemplate('template.yaml');
+const deployRole = readTemplate('deploy-role.yaml').Resources.DeployRole;
 const resources = template.Resources;
 const functions = Object.entries(resources).filter(
   ([, r]) => r.Type === 'AWS::Serverless::Function',
@@ -270,4 +273,43 @@ test('background submission is bounded and the ordered index and status route ar
       '????????-????-4???-????-????????????.*',
     );
   }
+});
+
+test('only workflows on main can assume the deploy role', () => {
+  const [statement, ...others] =
+    deployRole.Properties.AssumeRolePolicyDocument.Statement;
+
+  assert.equal(others.length, 0);
+  assert.deepEqual(statement.Condition, {
+    StringEquals: {
+      'token.actions.githubusercontent.com:aud': 'sts.amazonaws.com',
+      'token.actions.githubusercontent.com:sub': {
+        'Fn::Sub': 'repo:${GitHubRepository}:ref:refs/heads/main',
+      },
+    },
+  });
+});
+
+test('the deploy role cannot make itself admin', () => {
+  const statements = deployRole.Properties.Policies.flatMap(
+    (p) => p.PolicyDocument.Statement,
+  );
+  const actions = statements.flatMap((s) => [].concat(s.Action));
+  const passRole = statements.filter((s) =>
+    [].concat(s.Action).includes('iam:PassRole'),
+  );
+
+  assert.equal(deployRole.Properties.ManagedPolicyArns, undefined);
+  assert.ok(statements.every((s) => !('NotAction' in s)));
+  assert.ok(actions.every((a) => /^[a-z0-9-]+:[A-Za-z]/.test(a)));
+  assert.deepEqual(actions.filter((a) => /^(iam|sts):/.test(a)).sort(), [
+    'iam:GetRole',
+    'iam:PassRole',
+  ]);
+
+  assert.equal(passRole.length, 1);
+  assert.deepEqual(passRole[0].Resource, {
+    'Fn::Sub':
+      'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${StackName}-*',
+  });
 });

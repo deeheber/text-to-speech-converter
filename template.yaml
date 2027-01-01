@@ -344,121 +344,6 @@ Resources:
             ApiId: !Ref HttpApi
             PayloadFormatVersion: '2.0'
             TimeoutInMillis: 29000
-  Website:
-    Type: AWS::CodeBuild::Project
-    Properties:
-      Name: !Sub ${AWS::StackName}-Website
-      Artifacts:
-        Type: NO_ARTIFACTS
-      Environment:
-        ComputeType: BUILD_GENERAL1_SMALL
-        Image: aws/codebuild/standard:8.0
-        Type: LINUX_CONTAINER
-        EnvironmentVariables:
-          - Name: API_URL
-            Value: !Sub https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com
-      ServiceRole: !GetAtt WebsiteRole.Arn
-      Source:
-        Type: NO_SOURCE
-        BuildSpec: !Sub
-          - |-
-            version: 0.2
-            phases:
-              install:
-                runtime-versions:
-                  nodejs: 26
-                commands:
-                  - git clone ${SourceLocation} repo
-                  - cd repo
-                  - git checkout ${SourceVersion}
-                  - cd ${SourceDirectory}
-              pre_build:
-                commands:
-                  - npm ci --include=dev
-              build:
-                commands:
-                  - ${BuildCommand}
-              post_build:
-                commands:
-                  - if [ "$CODEBUILD_BUILD_SUCCEEDING" = 0 ]; then exit 1; fi
-                  - cd "${!CODEBUILD_SRC_DIR}/repo"
-                  - aws s3 sync '${PublishDirectory}' 's3://${DestinationBucketName}' --cache-control 'max-age=0, must-revalidate, public' --no-progress --delete
-          - PublishDirectory: src/frontend/build
-            BuildCommand: npm run production
-            SourceDirectory: src/frontend
-            DestinationBucketName: !Ref FrontEnd
-      Tags:
-        - Key: StackName
-          Value: !Sub ${AWS::StackName}
-  WebsiteEvents:
-    Type: AWS::Events::Rule
-    Properties:
-      EventPattern:
-        source:
-          - aws.codebuild
-        detail-type:
-          - CodeBuild Build State Change
-        detail:
-          build-status:
-            - SUCCEEDED
-            - FAILED
-            - FAULT
-            - STOPPED
-            - TIMED_OUT
-          project-name:
-            - !Ref Website
-      Targets:
-        - Arn: !GetAtt WebsiteBuildTrigger.Arn
-          Id: WebsiteBuildTrigger
-  WebsiteEventsPermission:
-    Type: AWS::Lambda::Permission
-    Properties:
-      Action: lambda:InvokeFunction
-      FunctionName: !GetAtt WebsiteBuildTrigger.Arn
-      Principal: events.amazonaws.com
-      SourceArn: !GetAtt WebsiteEvents.Arn
-  WebsiteRole:
-    Type: AWS::IAM::Role
-    Properties:
-      RoleName: !Sub ${AWS::StackName}-Website
-      AssumeRolePolicyDocument:
-        Version: 2012-10-17
-        Statement:
-          Effect: Allow
-          Principal:
-            Service: codebuild.amazonaws.com
-          Action: sts:AssumeRole
-      Policies:
-        - PolicyName: Logs
-          PolicyDocument:
-            Version: 2012-10-17
-            Statement:
-              - Effect: Allow
-                Action:
-                  - logs:CreateLogGroup
-                  - logs:CreateLogStream
-                  - logs:PutLogEvents
-                Resource:
-                  - !Sub arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/codebuild/${AWS::StackName}-Website:log-stream:*
-              - Effect: Allow
-                Action:
-                  - logs:CreateLogGroup
-                Resource:
-                  - !Sub arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/codebuild/${AWS::StackName}-Website
-        - PolicyName: UploadToDestinationObjectStore
-          PolicyDocument:
-            Version: 2012-10-17
-            Statement:
-              - Effect: Allow
-                Action:
-                  - s3:DeleteObject
-                  - s3:GetBucketLocation
-                  - s3:GetObject
-                  - s3:ListBucket
-                  - s3:PutObject
-                Resource:
-                  - !Sub ${FrontEnd.Arn}/*
-                  - !Sub ${FrontEnd.Arn}
   Login:
     Type: AWS::Serverless::Function
     Properties:
@@ -579,46 +464,7 @@ Resources:
       DefaultRouteSettings:
         ThrottlingRateLimit: 5
         ThrottlingBurstLimit: 10
-  WebsiteBuildTrigger:
-    Type: AWS::Serverless::Function
-    Properties:
-      FunctionName: !Sub ${AWS::StackName}-WebsiteBuildTrigger
-      Description: !Sub
-        - Stack ${AWS::StackName} Function ${ResourceName}
-        - ResourceName: WebsiteBuildTrigger
-      Architectures:
-        - arm64
-      CodeUri: src/WebsiteBuildTrigger
-      Handler: index.handler
-      Runtime: nodejs26.x
-      MemorySize: 5000
-      Timeout: 30
-      Tracing: Active
-      Policies:
-        - AWSXrayWriteOnlyAccess
-        - Version: 2012-10-17
-          Statement:
-            - Effect: Allow
-              Resource: !GetAtt Website.Arn
-              Action:
-                - codebuild:StartBuild
-  WebsiteBuildTriggerDeployTrigger:
-    Type: Custom::FunctionDeployTrigger
-    DependsOn: WebsiteEvents
-    Properties:
-      ServiceToken: !GetAtt WebsiteBuildTrigger.Arn
-      Type: website
-      ProjectName: !Ref Website
-      SourceVersion: !Ref SourceVersion
 Parameters:
-  SourceLocation:
-    Type: String
-    Description: Location of source code for deployment (designed to work with
-      public Github repos)
-    Default: https://github.com/deeheber/text-to-speech-converter.git
-  SourceVersion:
-    Type: String
-    Description: Source version for deployment (i.e. Git SHA)
   TokenTtlHours:
     Type: Number
     Description: Lifetime of a login token in hours
@@ -637,6 +483,9 @@ Outputs:
   FrontendURL:
     Description: The HTTPS frontend URL
     Value: !Sub https://${Distribution.DomainName}
+  FrontendBucketName:
+    Description: The bucket holding the built frontend
+    Value: !Ref FrontEnd
   AudioBaseURL:
     Description: The HTTPS base URL for recordings
     Value: !Sub https://${Distribution.DomainName}

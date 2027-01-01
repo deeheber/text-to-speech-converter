@@ -4,9 +4,17 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch or full commit SHA to deploy (default is main)
+        type: string
 
 permissions:
   contents: read
+
+env:
+  DEPLOY_REF: ${{ inputs.ref || github.sha }}
 
 jobs:
   checks:
@@ -15,6 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ env.DEPLOY_REF }}
           persist-credentials: false
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -25,7 +34,7 @@ jobs:
 
       - name: Install and test each package
         run: |
-          for p in src/CreateNewFile src/ListFiles src/GetVoices src/DeleteFile src/WebsiteBuildTrigger src/Auth test/template src/frontend; do
+          for p in src/CreateNewFile src/ListFiles src/GetVoices src/DeleteFile src/Auth test/template src/frontend; do
             echo "::group::$p"
             npm ci --prefix "$p"
             npm test --prefix "$p"
@@ -47,5 +56,38 @@ jobs:
           echo "export default { backendAPI: 'https://example.com' };" > src/frontend/src/config.js
           npm run build --prefix src/frontend
 
-      - name: Validate SAM template
-        run: sam validate --lint --region us-west-2
+      - name: Validate templates
+        run: |
+          sam validate --lint --region us-west-2
+          sam validate --lint --region us-west-2 --template deploy-role.yaml
+
+  deploy:
+    needs: checks
+    # The deploy role only trusts main.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: us-west-2
+          mask-aws-account-id: true
+          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+
+      - name: Deploy
+        run: ./deploy.sh "$DEPLOY_REF"
