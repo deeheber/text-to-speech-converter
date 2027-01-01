@@ -4,11 +4,21 @@ import { afterEach, beforeEach, mock, test } from 'node:test';
 
 import { PollyClient, DescribeVoicesCommand } from '@aws-sdk/client-polly';
 
+import type {
+  APIGatewayProxyEventV2,
+  APIGatewayProxyStructuredResultV2,
+} from 'aws-lambda';
 import { mockClient } from 'aws-sdk-client-mock';
+import type { AwsClientStub } from 'aws-sdk-client-mock';
 
 import { handler } from '../index.ts';
 
-let polly;
+let polly: AwsClientStub<PollyClient>;
+
+const call = async (event: object) =>
+  (await handler(
+    event as APIGatewayProxyEventV2,
+  )) as APIGatewayProxyStructuredResultV2;
 
 beforeEach(() => {
   mock.method(console, 'log', () => {});
@@ -21,34 +31,34 @@ afterEach(() => {
 });
 
 test('returns the successful voice-list response unchanged', async () => {
-  const response = { Voices: [{ Id: 'Matthew', Name: 'Matthew' }] };
+  const response = { Voices: [{ Id: 'Matthew' as const, Name: 'Matthew' }] };
 
   polly.on(DescribeVoicesCommand).resolves(response);
 
-  assert.deepEqual(await handler({}), response);
+  assert.deepEqual(await call({}), response);
 });
 
 test('returns Polly errors without throwing while logging the voice count', async () => {
   for (const [error, expectedStatus] of [
     [new Error('Polly unavailable'), 500],
     [Object.assign(new Error('throttled'), { statusCode: 429 }), 429],
-  ]) {
+  ] as const) {
     polly.on(DescribeVoicesCommand).rejects(error);
 
-    const response = await handler({});
+    const response = await call({});
 
     assert.equal(response.statusCode, expectedStatus);
-    assert.equal(JSON.parse(response.body), error.message);
+    assert.equal(JSON.parse(response.body!), error.message);
   }
 });
 
 test('does not log the authorization header', async () => {
   mock.restoreAll();
 
-  const lines = [];
+  const lines: string[] = [];
 
-  for (const m of ['log', 'info', 'warn', 'error', 'debug']) {
-    mock.method(console, m, (...args) => {
+  for (const m of ['log', 'info', 'warn', 'error', 'debug'] as const) {
+    mock.method(console, m, (...args: unknown[]) => {
       lines.push(
         args
           .map((a) =>
@@ -60,7 +70,7 @@ test('does not log the authorization header', async () => {
   }
 
   polly.on(DescribeVoicesCommand).resolves({ Voices: [] });
-  await handler({
+  await call({
     headers: { authorization: 'SECRET-TOKEN-123' },
     requestContext: { requestId: 'req-1' },
     routeKey: 'GET /x',

@@ -16,8 +16,8 @@
     "test": "vitest run",
     "lint:backend": "cd ../.. && oxlint --ignore-pattern 'src/frontend/**' src test",
     "typecheck:backend": "tsc -p ../..",
-    "format": "cd ../.. && prettier --write \"src/**/*.{js,mjs,ts,tsx}\" \"test/**/*.{js,mjs}\"",
-    "format:check": "cd ../.. && prettier --check \"src/**/*.{js,mjs,ts,tsx}\" \"test/**/*.{js,mjs}\""
+    "format": "cd ../.. && prettier --write \"src/**/*.{js,mjs,ts,tsx}\" \"test/**/*.{js,mjs,ts}\"",
+    "format:check": "cd ../.. && prettier --check \"src/**/*.{js,mjs,ts,tsx}\" \"test/**/*.{js,mjs,ts}\""
   },
   "type": "module",
   "devDependencies": {

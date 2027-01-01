@@ -12,13 +12,20 @@ import {
   ListObjectsV2Command,
   S3Client,
 } from '@aws-sdk/client-s3';
+import type { APIGatewayProxyEventV2 } from 'aws-lambda';
 import { mockClient } from 'aws-sdk-client-mock';
+import type { AwsClientStub } from 'aws-sdk-client-mock';
+import type { Recording } from '../../types.ts';
 import { handler } from '../index.ts';
 
 const id = '12345678-1234-4123-8123-123456789abc';
 const key = `${id}.task-1.mp3`;
-const event = { pathParameters: { id } };
-let database, storage, item, logs;
+const apiEvent = (event: object) => event as APIGatewayProxyEventV2;
+const event = apiEvent({ pathParameters: { id } });
+let database: AwsClientStub<DynamoDBDocumentClient>,
+  storage: AwsClientStub<S3Client>,
+  item: Partial<Recording> | undefined,
+  logs: string[];
 
 beforeEach(() => {
   process.env.BUCKET_NAME = 'audio';
@@ -32,7 +39,7 @@ beforeEach(() => {
   database = mockClient(DynamoDBDocumentClient);
   database.on(GetCommand).callsFake(() => ({ Item: item }));
   database.on(UpdateCommand).callsFake((input) => {
-    item.deleting = input.ExpressionAttributeValues[':yes'];
+    item!.deleting = input.ExpressionAttributeValues[':yes'];
 
     return {};
   });
@@ -42,8 +49,10 @@ beforeEach(() => {
   storage.on(ListObjectsV2Command).resolves({ Contents: [] });
   logs = [];
 
-  for (const method of ['log', 'info', 'warn', 'error', 'debug']) {
-    mock.method(console, method, (...args) => logs.push(util.inspect(args)));
+  for (const method of ['log', 'info', 'warn', 'error', 'debug'] as const) {
+    mock.method(console, method, (...args: unknown[]) =>
+      logs.push(util.inspect(args)),
+    );
   }
 });
 afterEach(() => {
@@ -54,7 +63,7 @@ afterEach(() => {
 
 test('deletion locks a terminal record, removes its actual key, and conditionally deletes its metadata', async () => {
   storage.on(DeleteObjectCommand).callsFake(() => {
-    assert.equal(item.deleting, true);
+    assert.equal(item!.deleting, true);
 
     return {};
   });
@@ -66,23 +75,23 @@ test('deletion locks a terminal record, removes its actual key, and conditionall
   const lock = database.commandCalls(UpdateCommand)[0].args[0].input;
 
   assert.equal(lock.UpdateExpression, 'SET deleting = :yes');
-  assert.equal(lock.ExpressionAttributeValues[':status'], 'COMPLETE');
-  assert.equal(lock.ExpressionAttributeValues[':revision'], 2);
-  assert.match(lock.ConditionExpression, /attribute_exists\(id\)/);
+  assert.equal(lock.ExpressionAttributeValues![':status'], 'COMPLETE');
+  assert.equal(lock.ExpressionAttributeValues![':revision'], 2);
+  assert.match(lock.ConditionExpression!, /attribute_exists\(id\)/);
   assert.equal(
     storage.commandCalls(DeleteObjectCommand)[0].args[0].input.Key,
     key,
   );
   assert.match(
-    database.commandCalls(DeleteCommand)[0].args[0].input.ConditionExpression,
+    database.commandCalls(DeleteCommand)[0].args[0].input.ConditionExpression!,
     /deleting = :yes/,
   );
 });
 
 test('rejects malformed or missing ids without AWS calls and missing recordings without S3 calls', async () => {
-  assert.equal((await handler({})).statusCode, 400);
+  assert.equal((await handler(apiEvent({}))).statusCode, 400);
   assert.equal(
-    (await handler({ pathParameters: { id: 'bad' } })).statusCode,
+    (await handler(apiEvent({ pathParameters: { id: 'bad' } }))).statusCode,
     400,
   );
   assert.equal(database.calls().length, 0);
@@ -94,8 +103,13 @@ test('rejects malformed or missing ids without AWS calls and missing recordings 
 });
 
 test('confirmed active jobs and unconfirmed UNKNOWN deletions never touch storage', async () => {
-  for (const status of ['STARTING', 'QUEUED', 'PROCESSING', 'UNKNOWN']) {
-    item.status = status;
+  for (const status of [
+    'STARTING',
+    'QUEUED',
+    'PROCESSING',
+    'UNKNOWN',
+  ] as const) {
+    item!.status = status;
 
     assert.equal((await handler(event)).statusCode, 409);
   }
@@ -105,7 +119,7 @@ test('confirmed active jobs and unconfirmed UNKNOWN deletions never touch storag
 });
 
 test('confirmed UNKNOWN cleanup follows S3 continuation tokens and only deletes this job’s audio', async () => {
-  item.status = 'UNKNOWN';
+  item!.status = 'UNKNOWN';
   storage
     .on(ListObjectsV2Command)
     .resolvesOnce({
@@ -117,10 +131,12 @@ test('confirmed UNKNOWN cleanup follows S3 continuation tokens and only deletes 
 
   assert.equal(
     (
-      await handler({
-        ...event,
-        queryStringParameters: { allowUnknown: 'true' },
-      })
+      await handler(
+        apiEvent({
+          ...event,
+          queryStringParameters: { allowUnknown: 'true' },
+        }),
+      )
     ).statusCode,
     200,
   );
@@ -142,7 +158,7 @@ test('storage failures retain the deletion lock and metadata for a safe retry', 
 
   assert.equal((await handler(event)).statusCode, 503);
   assert.equal(database.commandCalls(DeleteCommand).length, 0);
-  assert.equal(item.deleting, true);
+  assert.equal(item!.deleting, true);
 
   storage.on(DeleteObjectCommand).resolves({});
   database.resetHistory();
@@ -161,8 +177,8 @@ test('a concurrent status change prevents object deletion', async () => {
 });
 
 test('deletes a failed submission without inventing an object key and refuses an unrelated stored key', async () => {
-  item.status = 'FAILED';
-  delete item.objectKey;
+  item!.status = 'FAILED';
+  delete item!.objectKey;
 
   assert.equal((await handler(event)).statusCode, 200);
   assert.equal(storage.calls().length, 0);
@@ -183,14 +199,16 @@ test('deletes a failed submission without inventing an object key and refuses an
 test('logs request IDs without credentials, text or service details', async () => {
   storage.on(DeleteObjectCommand).rejects(new Error('PRIVATE-TEXT'));
 
-  const response = await handler({
-    ...event,
-    headers: { authorization: 'PRIVATE-TOKEN' },
-    requestContext: { requestId: 'req-1' },
-    routeKey: 'DELETE /file/{id}',
-  });
+  const response = await handler(
+    apiEvent({
+      ...event,
+      headers: { authorization: 'PRIVATE-TOKEN' },
+      requestContext: { requestId: 'req-1' },
+      routeKey: 'DELETE /file/{id}',
+    }),
+  );
 
-  assert.ok(!response.body.includes('PRIVATE-TEXT'));
+  assert.ok(!response.body!.includes('PRIVATE-TEXT'));
   assert.ok(logs.some((line) => line.includes('req-1')));
   assert.ok(
     logs.every(

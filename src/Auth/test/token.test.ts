@@ -82,7 +82,7 @@ test('verifyToken rejects malformed input without throwing', () => {
 });
 
 test('verifyToken rejects correctly signed but non-canonical tokens', () => {
-  const sign = (payload) =>
+  const sign = (payload: string) =>
     `${payload}.${createHmac('sha256', KEY).update(payload).digest('base64url')}`;
   const { token, expiresAt } = signToken(KEY, NOW, 60);
 

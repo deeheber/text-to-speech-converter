@@ -2,17 +2,21 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { parse } from 'yaml';
+import type { CollectionTag, ScalarTag } from 'yaml';
 
-const scalarTag = (name, key) => ({
+const scalarTag = (name: string, key: string): ScalarTag => ({
   tag: name,
   resolve: (value) => ({ [key]: value }),
 });
-const seqTag = (name, key) => ({
+const seqTag = (name: string, key: string): CollectionTag => ({
   tag: name,
   collection: 'seq',
   resolve: (seq) => ({ [key]: seq.toJSON() }),
 });
-const scalarAndSeq = (name, key) => [scalarTag(name, key), seqTag(name, key)];
+const scalarAndSeq = (name: string, key: string) => [
+  scalarTag(name, key),
+  seqTag(name, key),
+];
 
 const customTags = [
   ...scalarAndSeq('!Ref', 'Ref'),
@@ -21,27 +25,28 @@ const customTags = [
   ...scalarAndSeq('!Join', 'Fn::Join'),
 ];
 
-const readTemplate = (name) =>
+const readTemplate = (name: string) =>
   parse(readFileSync(new URL(`../../${name}`, import.meta.url), 'utf8'), {
     customTags,
   });
 
 const template = readTemplate('template.yaml');
 const deployRole = readTemplate('deploy-role.yaml').Resources.DeployRole;
-const resources = template.Resources;
+// The parsed templates stay untyped: the assertions check their shape.
+const resources: Record<string, any> = template.Resources;
 const functions = Object.entries(resources).filter(
   ([, r]) => r.Type === 'AWS::Serverless::Function',
 );
 const httpApiEvents = functions.flatMap(([name, fn]) =>
-  Object.entries(fn.Properties.Events ?? {})
+  Object.entries((fn.Properties.Events ?? {}) as Record<string, any>)
     .filter(([, e]) => e.Type === 'HttpApi')
     .map(([eventName, e]) => ({ name, eventName, props: e.Properties })),
 );
 
-const secretStatements = (fn) =>
-  fn.Properties.Policies.filter((p) => typeof p === 'object').flatMap(
-    (p) => p.Statement,
-  );
+const secretStatements = (fn: any): any[] =>
+  (fn.Properties.Policies as any[])
+    .filter((p) => typeof p === 'object')
+    .flatMap((p) => p.Statement);
 
 test('secrets use GenerateSecretString and no SecretString', () => {
   for (const name of ['ApiPassword', 'TokenSigningKey']) {
@@ -93,9 +98,11 @@ test('function environments match the functions table', () => {
 });
 
 test('secret policies match the functions table', () => {
-  const grants = (name) =>
+  const grants = (name: string) =>
     secretStatements(resources[name]).filter((s) =>
-      [].concat(s.Action).some((a) => a.startsWith('secretsmanager:')),
+      ([] as string[])
+        .concat(s.Action)
+        .some((a) => a.startsWith('secretsmanager:')),
     );
   const expectations = {
     Login: [{ Ref: 'ApiPassword' }, { Ref: 'TokenSigningKey' }],
@@ -118,7 +125,9 @@ test('secret policies match the functions table', () => {
 
     assert.equal(
       secretStatements(fn).filter((s) =>
-        [].concat(s.Action).some((a) => a.startsWith('secretsmanager:')),
+        ([] as string[])
+          .concat(s.Action)
+          .some((a) => a.startsWith('secretsmanager:')),
       ).length,
       0,
       name,
@@ -198,7 +207,8 @@ test('every HttpApi event uses ApiId Ref HttpApi', () => {
 });
 
 test('CORS still allows localhost and the CloudFront domain', () => {
-  const origins = resources.HttpApi.Properties.CorsConfiguration.AllowOrigins;
+  const origins: any[] =
+    resources.HttpApi.Properties.CorsConfiguration.AllowOrigins;
 
   assert.ok(origins.includes('http://localhost:3000'));
   assert.ok(
@@ -207,7 +217,7 @@ test('CORS still allows localhost and the CloudFront domain', () => {
 });
 
 test('the mp3 cache behavior exists', () => {
-  const behaviors =
+  const behaviors: any[] =
     resources.Distribution.Properties.DistributionConfig.CacheBehaviors;
 
   assert.ok(behaviors.some((b) => b.PathPattern === '*.mp3'));
@@ -226,7 +236,7 @@ test('background submission is bounded and the ordered index and status route ar
   assert.equal(create.MemorySize, 256);
 
   const actions = secretStatements(resources.CreateNewFile).flatMap((s) =>
-    [].concat(s.Action),
+    ([] as string[]).concat(s.Action),
   );
 
   assert.ok(actions.includes('polly:StartSpeechSynthesisTask'));
@@ -246,7 +256,7 @@ test('background submission is bounded and the ordered index and status route ar
     (e) => e.props.Path === '/file/{id}' && e.props.Method === 'GET',
   );
 
-  assert.equal(status.name, 'ListFiles');
+  assert.equal(status!.name, 'ListFiles');
   assert.ok(
     resources.HttpApi.Properties.DefinitionBody.paths['/file/{id}'].get,
   );
@@ -262,10 +272,14 @@ test('background submission is bounded and the ordered index and status route ar
     'Fn::Sub': '${Table.Arn}/index/RecordingsByCreatedAt',
   });
   assert.ok(
-    !policies.flatMap((s) => [].concat(s.Action)).includes('dynamodb:Scan'),
+    !policies
+      .flatMap((s) => ([] as string[]).concat(s.Action))
+      .includes('dynamodb:Scan'),
   );
   assert.ok(
-    !policies.flatMap((s) => [].concat(s.Action)).includes('s3:GetObject'),
+    !policies
+      .flatMap((s) => ([] as string[]).concat(s.Action))
+      .includes('s3:GetObject'),
   );
 
   for (const name of ['ListFiles', 'DeleteFile']) {
@@ -297,12 +311,14 @@ test('only workflows on main can assume the deploy role', () => {
 });
 
 test('the deploy role cannot make itself admin', () => {
-  const statements = deployRole.Properties.Policies.flatMap(
+  const statements: any[] = (deployRole.Properties.Policies as any[]).flatMap(
     (p) => p.PolicyDocument.Statement,
   );
-  const actions = statements.flatMap((s) => [].concat(s.Action));
+  const actions: string[] = statements.flatMap((s) =>
+    ([] as string[]).concat(s.Action),
+  );
   const passRole = statements.filter((s) =>
-    [].concat(s.Action).includes('iam:PassRole'),
+    ([] as string[]).concat(s.Action).includes('iam:PassRole'),
   );
 
   assert.equal(deployRole.Properties.ManagedPolicyArns, undefined);

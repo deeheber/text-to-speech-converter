@@ -11,6 +11,6 @@
     "types": ["node"],
     "typeRoots": ["./src/frontend/node_modules/@types"]
   },
-  "include": ["src/**/*.ts"],
+  "include": ["src/**/*.ts", "test/**/*.ts"],
   "exclude": ["**/node_modules", "src/frontend"]
 }
