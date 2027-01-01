@@ -52,6 +52,9 @@ jobs:
       - name: Lint backend
         run: npm run lint:backend --prefix src/frontend
 
+      - name: Type-check backend
+        run: npm run typecheck:backend --prefix src/frontend
+
       - name: Check formatting
         run: npm run format:check --prefix src/frontend
 
@@ -65,6 +68,9 @@ jobs:
         run: |
           sam validate --lint --region us-west-2
           sam validate --lint --region us-west-2 --template deploy-role.yaml
+
+      - name: Build backend
+        run: sam build
 
   deploy:
     needs: checks

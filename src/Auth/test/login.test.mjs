@@ -6,9 +6,9 @@ import {
   SecretsManagerClient,
 } from '@aws-sdk/client-secrets-manager';
 import { mockClient } from 'aws-sdk-client-mock';
-import { handler } from '../login.mjs';
-import { _resetCache, _setNow } from '../secrets.mjs';
-import { verifyToken } from '../token.mjs';
+import { handler } from '../login.ts';
+import { _resetCache, _setNow } from '../secrets.ts';
+import { verifyToken } from '../token.ts';
 
 const PASSWORD = 'correct horse';
 const SIGNING = 'signing-material';

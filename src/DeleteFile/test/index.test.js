@@ -13,7 +13,7 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3';
 import { mockClient } from 'aws-sdk-client-mock';
-import { handler } from '../index.js';
+import { handler } from '../index.ts';
 
 const id = '12345678-1234-4123-8123-123456789abc';
 const key = `${id}.task-1.mp3`;

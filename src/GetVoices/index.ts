@@ -1,12 +1,22 @@
-import { PollyClient, DescribeVoicesCommand } from '@aws-sdk/client-polly';
+import {
+  PollyClient,
+  DescribeVoicesCommand,
+  type DescribeVoicesCommandOutput,
+} from '@aws-sdk/client-polly';
+import type {
+  APIGatewayProxyEventV2,
+  APIGatewayProxyResultV2,
+} from 'aws-lambda';
 
-export const handler = async (message) => {
+export const handler = async (
+  message: APIGatewayProxyEventV2,
+): Promise<APIGatewayProxyResultV2<DescribeVoicesCommandOutput>> => {
   console.log('GetVoices invoked', {
     requestId: message.requestContext?.requestId,
     routeKey: message.routeKey,
   });
 
-  let response;
+  let response: APIGatewayProxyResultV2<DescribeVoicesCommandOutput>;
   let statusCode;
 
   try {
@@ -17,8 +27,10 @@ export const handler = async (message) => {
     });
 
     response = await client.send(command);
-    console.log(response.Voices.length);
-  } catch (err) {
+    console.log(response.Voices!.length);
+  } catch (error) {
+    const err = error as Error & { statusCode?: number };
+
     console.log(
       `AN ERROR OCURRED: ${JSON.stringify(err.message, undefined, 2)}`,
     );

@@ -6,7 +6,8 @@
     "@aws-sdk/client-dynamodb": "^3.1200.0",
     "@aws-sdk/client-polly": "^3.1200.0",
     "@aws-sdk/client-s3": "^3.1200.0",
-    "@aws-sdk/lib-dynamodb": "^3.1200.0"
+    "@aws-sdk/lib-dynamodb": "^3.1200.0",
+    "esbuild": "^0.28.2"
   },
   "scripts": {
     "test": "node --test"

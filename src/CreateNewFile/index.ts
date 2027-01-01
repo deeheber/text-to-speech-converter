@@ -1,7 +1,18 @@
+import type {
+  APIGatewayProxyEventV2,
+  APIGatewayProxyStructuredResultV2,
+  Context,
+} from 'aws-lambda';
+import type {
+  PublicRecording,
+  Recording,
+  SubmissionRequest,
+} from '../types.ts';
 import { createHash } from 'node:crypto';
 import {
   PollyClient,
   StartSpeechSynthesisTaskCommand,
+  type VoiceId,
 } from '@aws-sdk/client-polly';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import {
@@ -29,12 +40,15 @@ const rejected = new Set([
   'AccessDeniedException',
   'ThrottlingException',
 ]);
-const reply = (statusCode, value) => ({
+const reply = (
+  statusCode: number,
+  value: string | PublicRecording,
+): APIGatewayProxyStructuredResultV2 => ({
   statusCode,
   body: JSON.stringify(value),
 });
 
-function publicRecord(item) {
+function publicRecord(item: Recording): PublicRecording {
   const { id, text, voice, status, createdAt, message } = item;
 
   return {
@@ -52,14 +66,14 @@ function publicRecord(item) {
   };
 }
 
-function outputKey(uri, id) {
+function outputKey(uri: string | undefined, id: string): string | undefined {
   if (!uri) {
     return undefined;
   }
 
   try {
     const url = new URL(uri);
-    const bucket = process.env.BUCKET_NAME;
+    const bucket = process.env.BUCKET_NAME!;
     const path = decodeURIComponent(url.pathname.slice(1));
     const virtualHost = [
       `${bucket}.s3.${process.env.AWS_REGION}.amazonaws.com`,
@@ -89,16 +103,19 @@ function outputKey(uri, id) {
   }
 }
 
-export const handler = async (event, context = {}) => {
+export const handler = async (
+  event: APIGatewayProxyEventV2,
+  context: Partial<Context> = {},
+): Promise<APIGatewayProxyStructuredResultV2> => {
   console.log('CreateNewFile invoked', {
     requestId: event.requestContext?.requestId,
     routeKey: event.routeKey,
   });
 
-  let data;
+  let data: SubmissionRequest;
 
   try {
-    data = JSON.parse(event.body);
+    data = JSON.parse(event.body!);
   } catch {
     return reply(400, 'Request body must be valid JSON');
   }
@@ -126,7 +143,7 @@ export const handler = async (event, context = {}) => {
     .digest('hex');
 
   const createdAt = Date.now();
-  const item = {
+  const item: Recording = {
     id,
     text: Array.from(data.text).slice(0, 1500).join(''),
     voice,
@@ -152,34 +169,35 @@ export const handler = async (event, context = {}) => {
       14000,
       Math.max(1, (context.getRemainingTimeInMillis?.() ?? 15000) - 500),
     );
-  const send = (command) =>
-    database.send(command, {
-      abortSignal: AbortSignal.timeout(
-        Math.max(1, Math.min(2000, deadline - Date.now())),
-      ),
-    });
+  const sendOptions = () => ({
+    abortSignal: AbortSignal.timeout(
+      Math.max(1, Math.min(2000, deadline - Date.now())),
+    ),
+  });
 
   const getExisting = async () =>
     (
-      await send(
+      await database.send(
         new GetCommand({
           TableName: process.env.TABLE_NAME,
           Key: { id },
           ConsistentRead: true,
         }),
+        sendOptions(),
       )
-    ).Item;
+    ).Item as Recording | undefined;
 
   try {
-    await send(
+    await database.send(
       new PutCommand({
         TableName: process.env.TABLE_NAME,
         Item: item,
         ConditionExpression: 'attribute_not_exists(id)',
       }),
+      sendOptions(),
     );
   } catch (error) {
-    if (error.name === 'ConditionalCheckFailedException') {
+    if ((error as Error).name === 'ConditionalCheckFailedException') {
       try {
         const existing = await getExisting();
 
@@ -191,10 +209,10 @@ export const handler = async (event, context = {}) => {
           ? reply(202, publicRecord(existing))
           : reply(409, 'requestId already belongs to different text or voice');
       } catch (readError) {
-        console.error('Read submission failed', readError.name);
+        console.error('Read submission failed', (readError as Error).name);
       }
     } else {
-      console.error('Create metadata failed', error.name);
+      console.error('Create metadata failed', (error as Error).name);
     }
 
     return reply(
@@ -203,7 +221,7 @@ export const handler = async (event, context = {}) => {
     );
   }
 
-  let patch;
+  let patch: Pick<Recording, 'status'> & Partial<Recording>;
   let responseCode = 202;
 
   try {
@@ -221,7 +239,7 @@ export const handler = async (event, context = {}) => {
         OutputFormat: 'mp3',
         TextType: 'text',
         Text: data.text,
-        VoiceId: voice,
+        VoiceId: voice as VoiceId,
         OutputS3BucketName: process.env.BUCKET_NAME,
         OutputS3KeyPrefix: id,
       }),
@@ -255,9 +273,9 @@ export const handler = async (event, context = {}) => {
       patch.status = 'COMPLETE';
     }
   } catch (error) {
-    console.error('Start synthesis failed', error.name);
+    console.error('Start synthesis failed', (error as Error).name);
 
-    const definite = rejected.has(error.name);
+    const definite = rejected.has((error as Error).name);
 
     patch = {
       status: definite ? 'FAILED' : 'UNKNOWN',
@@ -268,9 +286,9 @@ export const handler = async (event, context = {}) => {
 
     if (definite) {
       responseCode =
-        error.name === 'ThrottlingException'
+        (error as Error).name === 'ThrottlingException'
           ? 429
-          : error.name === 'AccessDeniedException'
+          : (error as Error).name === 'AccessDeniedException'
             ? 503
             : 400;
     }
@@ -284,7 +302,7 @@ export const handler = async (event, context = {}) => {
       Object.values(patch).map((value, i) => [`:p${i}`, value]),
     );
 
-    await send(
+    await database.send(
       new UpdateCommand({
         TableName: process.env.TABLE_NAME,
         Key: { id },
@@ -301,9 +319,10 @@ export const handler = async (event, context = {}) => {
           ':one': 1,
         },
       }),
+      sendOptions(),
     );
   } catch (error) {
-    console.error('Save synthesis status failed', error.name);
+    console.error('Save synthesis status failed', (error as Error).name);
     /* A lost write response must not cause a second synthesis attempt. */
     return reply(
       202,

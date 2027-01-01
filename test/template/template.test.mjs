@@ -58,6 +58,12 @@ test('secrets use GenerateSecretString and no SecretString', () => {
   });
 });
 
+test('every function is bundled, since Lambda cannot load TypeScript', () => {
+  for (const [name, fn] of functions) {
+    assert.equal(fn.Metadata?.BuildMethod, 'esbuild', name);
+  }
+});
+
 test('function environments match the functions table', () => {
   assert.deepEqual(resources.Login.Properties.Environment.Variables, {
     PASSWORD_SECRET_ARN: { Ref: 'ApiPassword' },

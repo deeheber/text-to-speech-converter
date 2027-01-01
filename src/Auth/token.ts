@@ -1,18 +1,27 @@
+import type { LoginResponse } from '../types.ts';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 const VERSION = 'v1';
 
-const mac = (key, payload) =>
+const mac = (key: string, payload: string) =>
   createHmac('sha256', key).update(payload).digest('base64url');
 
-export const signToken = (key, nowSec, ttlSec) => {
+export const signToken = (
+  key: string,
+  nowSec: number,
+  ttlSec: number,
+): LoginResponse => {
   const expiresAt = Math.floor(nowSec + ttlSec);
   const payload = `${VERSION}.${expiresAt}`;
 
   return { token: `${payload}.${mac(key, payload)}`, expiresAt };
 };
 
-export const verifyToken = (key, token, nowSec) => {
+export const verifyToken = (
+  key: string,
+  token: unknown,
+  nowSec: number,
+): boolean => {
   if (typeof token !== 'string') {
     return false;
   }
@@ -53,9 +62,9 @@ export const verifyToken = (key, token, nowSec) => {
   return timingSafeEqual(givenSig, expectedSig);
 };
 
-const sha256 = (value) => createHash('sha256').update(value).digest();
+const sha256 = (value: string) => createHash('sha256').update(value).digest();
 
-export const passwordMatches = (expected, given) => {
+export const passwordMatches = (expected: unknown, given: unknown): boolean => {
   if (typeof expected !== 'string' || typeof given !== 'string') {
     return false;
   }
