@@ -13,6 +13,9 @@ on:
 permissions:
   contents: read
 
+env:
+  SAM_CLI_TELEMETRY: 0
+
 jobs:
   checks:
     runs-on: ubuntu-latest

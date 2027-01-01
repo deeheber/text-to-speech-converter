@@ -3,6 +3,7 @@ set -euo pipefail
 
 STACK_NAME="${STACK_NAME:-text-to-speech}"
 export AWS_REGION="${AWS_REGION:-us-west-2}"
+export SAM_CLI_TELEMETRY=0
 
 main() {
   cd "$(dirname "${BASH_SOURCE[0]}")"
