@@ -308,12 +308,12 @@ it('returns to page one after deletion and confirms UNKNOWN cleanup explicitly',
   await user.click(screen.getByRole('button', { name: 'Next' }));
   await screen.findByText('second');
   window.confirm.mockReturnValueOnce(false);
-  await user.click(screen.getByRole('button', { name: 'X' }));
+  await user.click(screen.getByRole('button', { name: 'Delete recording' }));
 
   expect(api.del).not.toHaveBeenCalled();
   expect(screen.getByText('second')).toBeTruthy();
 
-  await user.click(screen.getByRole('button', { name: 'X' }));
+  await user.click(screen.getByRole('button', { name: 'Delete recording' }));
   await screen.findByText('first');
 
   expect(api.del).toHaveBeenCalledWith({
@@ -596,7 +596,9 @@ it('polls until completion and updates the confirmation without clearing the nex
   await act(async () => vi.advanceTimersByTimeAsync(10000));
 
   expect(screen.getByText('new recording')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'X' }).disabled).toBe(true);
+  expect(
+    screen.getByRole('button', { name: 'Delete recording' }).disabled,
+  ).toBe(true);
 
   file.mockImplementation(() =>
     ok({ Items: [{ ...row, status: 'PROCESSING' }] }),
@@ -612,7 +614,9 @@ it('polls until completion and updates the confirmation without clearing the nex
   );
   await act(async () => vi.advanceTimersByTimeAsync(10000));
 
-  expect(screen.getByRole('button', { name: 'X' }).disabled).toBe(false);
+  expect(
+    screen.getByRole('button', { name: 'Delete recording' }).disabled,
+  ).toBe(false);
   expect(screen.getByRole('status').textContent).toContain(
     'Recording complete.',
   );

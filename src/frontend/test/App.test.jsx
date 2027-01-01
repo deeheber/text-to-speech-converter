@@ -138,7 +138,9 @@ describe('App auth handling', () => {
     const onLocked = vi.fn();
 
     render(<App onLocked={onLocked} />);
-    await userEvent.click(await screen.findByRole('button', { name: 'X' }));
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Delete recording' }),
+    );
     await waitFor(() => expect(onLocked).toHaveBeenCalledWith(EXPIRED));
 
     expect(window.alert).not.toHaveBeenCalled();
@@ -151,7 +153,9 @@ describe('App auth handling', () => {
 
     render(<App onLocked={onLocked} />);
 
-    const button = await screen.findByRole('button', { name: 'X' });
+    const button = await screen.findByRole('button', {
+      name: 'Delete recording',
+    });
 
     clearSession();
     await userEvent.click(button);
