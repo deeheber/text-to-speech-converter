@@ -20,7 +20,7 @@ CodeBuild ── S3 (frontend)
 
 ## Deploy
 
-Requires Node.js 24 and the [AWS SAM CLI](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/serverless-sam-cli-install.html).
+Requires Node.js 26 and the [AWS SAM CLI](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/serverless-sam-cli-install.html) 1.173.0 or later.
 
 ```sh
 sam build
