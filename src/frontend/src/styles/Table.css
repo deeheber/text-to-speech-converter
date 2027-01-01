@@ -32,3 +32,41 @@ thead, tr:nth-child(even) {
   gap: 1rem;
   margin: 1rem 0;
 }
+
+@media (max-width: 700px) {
+  table,
+  tbody {
+    display: block;
+  }
+
+  thead {
+    display: none;
+  }
+
+  tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    padding: 12px;
+  }
+
+  tbody tr + tr {
+    border-top: 1px solid black;
+  }
+
+  td {
+    padding: 0;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+
+  td:first-child,
+  td:nth-child(4) {
+    grid-column: 1 / -1;
+  }
+
+  .deleteButton {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

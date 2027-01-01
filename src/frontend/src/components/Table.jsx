@@ -106,6 +106,7 @@ function Table({ isLoading, rows, onDeleted, onChecked, onLocked }) {
             </td>
             <td>
               <button
+                aria-label="Delete recording"
                 className="deleteButton"
                 disabled={
                   busy !== null ||

@@ -12,3 +12,12 @@
 .header button {
   cursor: pointer;
 }
+
+@media (max-width: 700px) {
+  /* iOS Safari zooms in on focused controls with text under 16px. */
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
